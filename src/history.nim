@@ -38,6 +38,13 @@ type
       ## yet, so a prerelease lists what is new on its own track since the one
       ## before it. The releases when there are none.
 
+  SkippedCommit* = object
+    ## A commit that touched a package but carries a type the config it was
+    ## made under does not know, so no release counts it.
+    hash*: string
+    commitType*: string
+    affectedPackages*: seq[string]
+
   Snapshot* = object
     ## How the repository was set up at some commit: what the types map to, and
     ## which packages a changed file can belong to.
@@ -156,11 +163,13 @@ proc changesTheSetup(snapshot: Snapshot, record: CommitRecord): bool =
   false
 
 proc changeFor*(
-    snapshot: Snapshot, record: CommitRecord, effects: var Effects
+    snapshot: Snapshot, record: CommitRecord, skipped: var seq[SkippedCommit]
 ): Result[Option[ChangeEntry], string] =
   ## The change a commit stands for, or nothing when it is not one: an
   ## `ignore`d type, a message that is not a Conventional Commit, or a commit
-  ## touching no package's files.
+  ## touching no package's files. A type the config does not know is added to
+  ## `skipped` instead, so whoever reads the change for one package can say so
+  ## for that package alone.
   let parsed = parseCommitMessage(record.message)
   if parsed.isErr:
     # Silent on purpose. Merges are already left out, and what is left is
@@ -169,19 +178,20 @@ proc changeFor*(
     return ok(none(ChangeEntry))
 
   let maybeLevel = validateAndLookup(snapshot.config, parsed.value)
-  if isNone(maybeLevel):
-    effects.add(
-      warn(
-        "nimver: skipping " & record.hash[0 ..< 8] & ": unknown commit type '" &
-          parsed.value.commitType & "'"
-      )
-    )
-    return ok(none(ChangeEntry))
-  if maybeLevel.get == blIgnore:
+  if maybeLevel == some(blIgnore):
     return ok(none(ChangeEntry))
 
   let affected = ?affectedPackageNames(snapshot.workspace, record.changedPaths)
   if affected.len == 0:
+    return ok(none(ChangeEntry))
+  if isNone(maybeLevel):
+    skipped.add(
+      SkippedCommit(
+        hash: record.hash,
+        commitType: parsed.value.commitType,
+        affectedPackages: affected,
+      )
+    )
     return ok(none(ChangeEntry))
 
   ok(
@@ -213,6 +223,7 @@ type
 
   PendingChanges* = object
     entries*: seq[ChangeEntry] ## Oldest first - the order a changelog reads in.
+    skipped*: seq[SkippedCommit] ## Oldest first, like `entries`.
     boundaryVersion*: Option[SemVer]
       ## The release the changes are measured from, and the only thing a base
       ## may be taken from - whichever `boundary` ended the range. None means
@@ -331,6 +342,7 @@ proc pendingChanges*(
   let versionRange = ?unreleasedSince(repoRoot, naming, boundary)
 
   var newestFirst: seq[ChangeEntry] = @[]
+  var skippedNewestFirst: seq[SkippedCommit] = @[]
   var snapshot: Snapshot
   # A snapshot carries over only to the parent of the commit it was read at,
   # and only when that commit left the setup alone. The walk goes by date, so
@@ -340,14 +352,16 @@ proc pendingChanges*(
     if record.hash != snapshotHoldsFor:
       snapshot = ?snapshotAt(repoRoot, record.hash, currentConfig, effects)
     if not snapshot.foreign:
-      let change = ?snapshot.changeFor(record, effects)
+      let change = ?snapshot.changeFor(record, skippedNewestFirst)
       if change.isSome():
         newestFirst.add(change.get())
     snapshotHoldsFor = if snapshot.changesTheSetup(record): "" else: record.parentHash
 
   ok(
     PendingChanges(
-      entries: newestFirst.reversed(), boundaryVersion: versionRange.boundaryVersion
+      entries: newestFirst.reversed(),
+      skipped: skippedNewestFirst.reversed(),
+      boundaryVersion: versionRange.boundaryVersion,
     )
   )
 

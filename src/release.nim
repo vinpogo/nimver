@@ -26,6 +26,9 @@ type PackageRelease* = object
     ## What the changelog section lists: the changes since the last release,
     ## or on a track since the last prerelease cut on it for a version not yet
     ## released.
+  skipped*: seq[SkippedCommit]
+    ## The commits over the same stretch as `entries` that touched the package
+    ## under a type the config does not know, and so count for nothing.
   current*, next*: SemVer
   level*: BumpLevel
     ## Across every commit since the last release, so it decides the core -
@@ -165,7 +168,9 @@ proc releasedChangelogFor*(
       )
     )
 
-func claimedBy(entries: seq[ChangeEntry], package: WorkspacePackage): seq[ChangeEntry] =
+func claimedBy[T: ChangeEntry | SkippedCommit](
+    entries: seq[T], package: WorkspacePackage
+): seq[T] =
   entries.filterIt(
     package.name in it.affectedPackages or
     # Before a workspace gains a second package, a lone auto-detected
@@ -283,6 +288,7 @@ proc planVersion(
   let notesBoundary = if track.hasTrack: vbTrackIteration else: vbRelease
   let notes = ?pendingChanges(repoRoot, currentConfig, naming, effects, notesBoundary)
   release.entries = notes.entries.claimedBy(package)
+  release.skipped = notes.skipped.claimedBy(package)
   release.trackLevel = highestBumpLevel(release.entries)
 
   let sinceRelease =
@@ -406,6 +412,7 @@ proc planFixedRelease*(
   let notesBoundary = if track.hasTrack: vbTrackIteration else: vbRelease
   let notes = ?pendingChanges(repoRoot, currentConfig, naming, effects, notesBoundary)
   release.entries = notes.entries
+  release.skipped = notes.skipped
   release.trackLevel = highestBumpLevel(release.entries)
 
   let sinceRelease =

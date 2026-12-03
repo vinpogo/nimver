@@ -51,6 +51,24 @@ suite "history":
     check "unknown commit type 'net/http'" in permissive
     check "slipped past the hook" notin permissive.split("---")[^1]
 
+  test "a commit of unknown type is reported once, and only for packages it touched":
+    let dir = freshWorkspaceRepo("history-unknown-once", strategy = "independent")
+    writeFile(dir / "packages" / "web" / "a.js", "hi")
+    writeFile(dir / "packages" / "cli" / "a.nim", "hi")
+    discard run("git add -A", dir)
+    check run("git commit -q --no-verify -m \"hotfix: both\"", dir).code == 0
+    writeFile(dir / "packages" / "cli" / "b.nim", "hi")
+    discard run("git add -A", dir)
+    check run("git commit -q --no-verify -m \"bugfix: cli alone\"", dir).code == 0
+
+    let everything = pending(dir)
+    check everything.count("unknown commit type 'hotfix'") == 1
+    check everything.count("unknown commit type 'bugfix'") == 1
+
+    let web = pending(dir, "web")
+    check web.count("unknown commit type 'hotfix'") == 1
+    check "unknown commit type 'bugfix'" notin web
+
   test "rewording during a rebase is picked up without touching the rebase":
     let dir = freshRepo("history-reword")
     discard commitFile(dir, "a.txt", "hi", "fix: a")
