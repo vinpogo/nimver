@@ -470,3 +470,89 @@ suite "history merged in from elsewhere":
     check "- feat: on branch" in dryRun
     check "- fix: on main" in dryRun
     check "- fix: also on branch" in dryRun
+
+suite "lines of history merged together":
+  ## A range is every commit HEAD contains and no release does, read off the
+  ## graph. Dates only order what is in it.
+
+  test "a branch merged after a release keeps commits older than it":
+    # The release commit is newer than everything on the branch, so a walk
+    # back by date would meet its tag first and stop there.
+    let dir = freshRepo("history-merged-after-release")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    check commitFile(dir, "a.txt", "hi", "feat: on branch").code == 0
+    sleep(1100)
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "b.txt", "hi", "fix: on main").code == 0
+    check run("nimver bump", dir).code == 0
+    sleep(1100)
+    check run("git merge -q --no-ff -m \"chore: merge feature\" feature", dir).code == 0
+
+    let dryRun = pending(dir)
+    check "1.0.1 -> 1.1.0 (minor)" in dryRun
+    check "- feat: on branch" in dryRun
+    check "fix: on main" notin dryRun
+
+  test "a hotfix line merged back is not counted again, and the higher release is the base":
+    let dir = freshRepo("history-hotfix-merged-back")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b hotfix", dir).code == 0
+    check commitFile(dir, "h.txt", "hi", "fix: the hotfix").code == 0
+    check run("nimver bump", dir).code == 0
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "a.txt", "hi", "feat: on main").code == 0
+    check run("nimver bump", dir).code == 0
+    check "v1.0.1" in tags(dir)
+    check "v1.1.0" in tags(dir)
+
+    check run("git merge -q --no-ff -X ours -m \"chore: merge hotfix\" hotfix", dir).code ==
+      0
+    check commitFile(dir, "b.txt", "hi", "fix: after both").code == 0
+
+    let dryRun = pending(dir)
+    check "1.1.0 -> 1.1.1 (patch)" in dryRun
+    check "- fix: after both" in dryRun
+    check "the hotfix" notin dryRun
+    check "on main" notin dryRun
+
+  test "each package of an independent workspace measures from its own release":
+    let dir = freshWorkspaceRepo("history-merged-independent", strategy = "independent")
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    check commitFile(dir, "packages/web/a.js", "hi", "feat: web on branch").code == 0
+    sleep(1100)
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "packages/web/b.js", "hi", "fix: web on main").code == 0
+    check commitFile(dir, "packages/cli/b.txt", "hi", "fix: cli on main").code == 0
+    check run("nimver bump", dir).code == 0
+    check "web-v1.0.1" in tags(dir)
+    check "cli-v1.0.1" in tags(dir)
+    sleep(1100)
+    check run("git merge -q --no-ff -m \"chore: merge feature\" feature", dir).code == 0
+
+    let dryRun = pending(dir)
+    check "web: 1.0.1 -> 1.1.0 (minor)" in dryRun
+    check "- feat: web on branch" in dryRun
+    check "on main" notin dryRun
+
+  test "a package's own tag is its base, even below a legacy flat one it contains":
+    # A package that joins a workspace once versioned as a whole starts its own
+    # numbering. The flat tags of the old era are still recognised, so the
+    # highest version would be the wrong one to measure from.
+    let dir = freshWorkspaceRepo(
+      "history-own-tag-over-legacy", strategy = "independent", version = "2.0.0"
+    )
+    writeFile(
+      dir / "packages" / "web" / "package.json",
+      "{\n  \"name\": \"web\",\n  \"version\": \"0.1.0\"\n}\n",
+    )
+    discard run("git add -A", dir)
+    check run("git commit -q --no-verify -m \"chore: web starts over\"", dir).code == 0
+    check run("git tag web-v0.1.0", dir).code == 0
+    check commitFile(dir, "packages/web/a.js", "hi", "fix: web").code == 0
+
+    let dryRun = pending(dir, "web")
+    check "0.1.0 -> 0.1.1 (patch)" in dryRun

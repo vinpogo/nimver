@@ -67,7 +67,9 @@ git push --follow-tags # pushes the release commit together with its tags
 
 ### What counts as pending
 
-`bump` looks back from `HEAD` to the last release of the package within the track it is releasing — the newest commit carrying that package's release tag. Every commit in between is a pending change, and its type decides the bump.
+A commit is pending when `HEAD` contains it and none of the package's release tags do. That is decided by the commit graph, not by dates: a branch merged after a release still has every one of its commits counted, however old they are. The pending commits decide the bump by their types, measured from the last release `HEAD` contains.
+
+On a track, the changelog section lists only what is new on that track since its last prerelease. A prerelease stops counting once its version, or a later one, is released: if `1.2.0` goes out while a branch is at `1.2.0-beta.1`, the branch's next bump cuts `1.3.0-beta.1` and lists everything that was in the `1.2.0-beta.*` prereleases again.
 
 ### Reading a release's changelog entry
 

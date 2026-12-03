@@ -33,8 +33,10 @@ proc gitPath*(repoRoot: string, relative: string): Result[string, string] =
     ok(repoRoot / resolved)
 
 proc gitCommitsIn*(
-    repoRoot: string, revisionRange: string
+    repoRoot: string, revision: string, excluding: seq[string] = @[]
 ): Result[seq[CommitRecord], string] =
+  ## Every commit `revision` contains and none of `excluding` does, newest
+  ## first by date.
   let log = ?runGit(
     @[
       "-C",
@@ -44,8 +46,8 @@ proc gitCommitsIn*(
       "--name-only",
       "--format=" & RecordSeparator & "%H" & FieldSeparator & "%P" & FieldSeparator &
         "%B" & FieldSeparator,
-      revisionRange,
-    ]
+      revision,
+    ] & (if excluding.len > 0: @["--not"] & excluding else: @[])
   )
   ok(
     log
@@ -75,12 +77,15 @@ func groupByCommit(
   for (commit, tagName) in pairs:
     result.mgetOrPut(commit, @[]).add(tagName)
 
-proc gitTagsByCommit*(repoRoot: string): Result[Table[string, seq[string]], string] =
+proc gitTagsByCommit*(
+    repoRoot: string, mergedInto = ""
+): Result[Table[string, seq[string]], string] =
+  ## Every tag, or with `mergedInto` only those that revision contains.
   let refs = ?runGit(
     @[
       "-C", repoRoot, "for-each-ref",
-      "--format=%(objectname) %(*objectname) %(refname:strip=2)", "refs/tags",
-    ]
+      "--format=%(objectname) %(*objectname) %(refname:strip=2)",
+    ] & (if mergedInto.len > 0: @["--merged", mergedInto] else: @[]) & @["refs/tags"]
   )
   ok(
     refs
@@ -105,6 +110,14 @@ func listedNames(listing: string): seq[string] =
 
 proc gitRootEntryNames*(repoRoot, revision: string): Result[seq[string], string] =
   ok(listedNames(?runGit(@["-C", repoRoot, "ls-tree", "--name-only", revision & ":"])))
+
+proc gitIndependentCommits*(
+    repoRoot: string, commits: seq[string]
+): Result[seq[string], string] =
+  ## Those of `commits` that none of the others contains.
+  if commits.len <= 1:
+    return ok(commits)
+  ok(listedNames(?runGit(@["-C", repoRoot, "merge-base", "--independent"] & commits)))
 
 proc gitPathsAtRevision*(
     repoRoot, revision: string, paths: seq[string]

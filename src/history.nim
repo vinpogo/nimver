@@ -1,4 +1,4 @@
-import std/[algorithm, options, sequtils, strutils, tables]
+import std/[algorithm, options, sequtils, sets, strutils, tables]
 import ./changes
 import ./commitparser
 import ./config
@@ -30,10 +30,13 @@ type
       ## changelog. Empty for a release.
 
   VersionBoundary* = enum
-    ## What a walk back from HEAD is looking for. Known before it starts, so a
-    ## walk never has to track two answers at once.
-    vbRelease ## Only a release's tag ends it; prerelease tags are passed over.
-    vbAnyVersion ## Any version tag does.
+    ## Which versions end a range. Known before the range is read, so reading
+    ## it never has to keep two answers at once.
+    vbRelease ## Only releases; prerelease tags are passed over.
+    vbTrackIteration
+      ## The prereleases cut on the naming's track for a version not released
+      ## yet, so a prerelease lists what is new on its own track since the one
+      ## before it. The releases when there are none.
 
   Snapshot* = object
     ## How the repository was set up at some commit: what the types map to, and
@@ -70,19 +73,18 @@ proc newReleaseNaming*(
       track: track,
     )
 
+func carriesPrefix(tagName, prefix: string): bool =
+  ## `v1.2.0` and `web-v1.2.0` carry theirs; `verify-fix` and `webhooks` do
+  ## not, hence the digit.
+  prefix.len > 0 and tagName.len > prefix.len and tagName.startsWith(prefix) and
+    tagName[prefix.len].isDigit()
+
 func versionPart(naming: ReleaseNaming, tagName: string): Option[string] =
   ## What follows this package's tag prefix, when the tag carries one.
-  ## `v1.2.0` and `web-v1.2.0` are versions; `verify-fix` and `webhooks` are
-  ## not, hence the digit.
-  func afterPrefix(tag, prefix: string): Option[string] =
-    if tag.len > prefix.len and tag.startsWith(prefix) and tag[prefix.len].isDigit():
-      some(tag[prefix.len .. ^1])
-    else:
-      none(string)
-
-  result = tagName.afterPrefix(naming.tagPrefix)
-  if result.isNone() and naming.legacyPrefix.len > 0:
-    result = tagName.afterPrefix(naming.legacyPrefix)
+  for prefix in [naming.tagPrefix, naming.legacyPrefix]:
+    if tagName.carriesPrefix(prefix):
+      return some(tagName[prefix.len .. ^1])
+  none(string)
 
 func tagVersion(naming: ReleaseNaming, tagName: string): Option[SemVer] =
   ## The version a tag names, when it names one at all. `v1.0`, `v2` and
@@ -96,43 +98,6 @@ func tagVersion(naming: ReleaseNaming, tagName: string): Option[SemVer] =
   if version.isErr:
     return none(SemVer)
   some(version.value)
-
-func endsRange(
-    naming: ReleaseNaming, tagName: string, boundary: VersionBoundary
-): Option[SemVer] =
-  ## The version a tag ends the range at, or nothing when it does not end it.
-  ##
-  ## Bounding a range and reading a version used to be two questions, so that a
-  ## tag nobody could parse still stopped a walk. It is one question now: a
-  ## boundary nimver cannot name a base for is only an invitation to guess one,
-  ## and a repository marked with nothing else is untagged as far as a release
-  ## is concerned - which `bump` says out loud rather than working around.
-  let version = naming.tagVersion(tagName)
-  if version.isNone():
-    return none(SemVer)
-  case boundary
-  of vbAnyVersion:
-    version
-  of vbRelease:
-    if version.get.isPrerelease():
-      none(SemVer)
-    else:
-      version
-
-func endsTheRange(
-    naming: ReleaseNaming,
-    record: CommitRecord,
-    tagsByCommit: Table[string, seq[string]],
-    boundary: VersionBoundary,
-): Option[SemVer] =
-  ## A commit may carry several tags, and the first of them that ends the range
-  ## decides. Nothing is lost by stopping there: a tag that ends a range now
-  ## always carries the version it ends it at.
-  for tagName in tagsByCommit.getOrDefault(record.hash):
-    let version = naming.endsRange(tagName, boundary)
-    if version.isSome():
-      return version
-  none(SemVer)
 
 proc snapshotAt(
     repoRoot, revision: string, currentConfig: NimverConfig, effects: var Effects
@@ -234,33 +199,111 @@ proc changeFor*(
     )
   )
 
-type VersionRange = object
-  records: seq[CommitRecord] ## Newest first.
-  boundaryVersion: Option[SemVer]
+type
+  VersionTag = object
+    commit: string
+    version: SemVer
+    ownPrefix: bool
+      ## Carries the naming's own prefix rather than its legacy one. A workspace
+      ## shape change can leave both kinds standing side by side.
 
-proc commitsSinceLastVersion(
+  VersionRange = object
+    records: seq[CommitRecord] ## Newest first by date.
+    boundaryVersion: Option[SemVer]
+
+  PendingChanges* = object
+    entries*: seq[ChangeEntry] ## Oldest first - the order a changelog reads in.
+    boundaryVersion*: Option[SemVer]
+      ## The release the changes are measured from, and the only thing a base
+      ## may be taken from - whichever `boundary` ended the range. None means
+      ## HEAD contains no release of this package at all, and there is nothing
+      ## to guess one from.
+
+proc versionTagsIn(
+    repoRoot: string, naming: ReleaseNaming, revision: string
+): Result[seq[VersionTag], string] =
+  ## This package's version tags that `revision` contains. A tag nimver cannot
+  ## read a `major.minor.patch` out of is none of them: bounding a range on it
+  ## would only leave a base to be guessed at, and a repository marked with
+  ## nothing else is refused rather than released from the beginning of time.
+  var versionTags: seq[VersionTag] = @[]
+  for commit, tagNames in ?gitTagsByCommit(repoRoot, mergedInto = revision):
+    for tagName in tagNames:
+      let version = naming.tagVersion(tagName)
+      if version.isSome():
+        versionTags.add(
+          VersionTag(
+            commit: commit,
+            version: version.get,
+            ownPrefix: tagName.carriesPrefix(naming.tagPrefix),
+          )
+        )
+  ok(versionTags)
+
+proc newestOf(
+    repoRoot: string, versionTags: seq[VersionTag]
+): Result[seq[VersionTag], string] =
+  ## Those of `versionTags` no other of them contains: the last one on each line
+  ## of history. Everything the rest contain, these contain too.
+  let newestCommits = (
+    ?gitIndependentCommits(repoRoot, versionTags.mapIt(it.commit).deduplicate())
+  ).toHashSet()
+  ok(versionTags.filterIt(it.commit in newestCommits))
+
+func outranks(candidate, incumbent: VersionTag): bool =
+  if candidate.ownPrefix != incumbent.ownPrefix:
+    candidate.ownPrefix
+  else:
+    cmpCore(candidate.version, incumbent.version) > 0
+
+func baseAmong(newestReleases: seq[VersionTag]): Option[SemVer] =
+  ## Usually there is one to choose from. Two lines that each released - a
+  ## maintenance branch's hotfix merged back - leave the higher version, and a
+  ## tag under the naming's own prefix wins over a legacy one.
+  var maybeBase: Option[VersionTag]
+  for release in newestReleases:
+    if maybeBase.isNone() or release.outranks(maybeBase.get):
+      maybeBase = some(release)
+  maybeBase.map(
+    proc(release: VersionTag): SemVer =
+      release.version
+  )
+
+proc unreleasedSince(
     repoRoot: string, naming: ReleaseNaming, boundary: VersionBoundary
 ): Result[VersionRange, string] =
-  ## Newest first, stopping before the commit a version of this package went
-  ## out with - which version counts as one is `boundary`'s question, and it is
-  ## settled before the walk begins.
-  var versionRange: VersionRange
-  let tagsByCommit = ?gitTagsByCommit(repoRoot)
-  for record in ?gitCommitsIn(repoRoot, "HEAD"):
-    let boundaryVersion = naming.endsTheRange(record, tagsByCommit, boundary)
-    if boundaryVersion.isSome():
-      versionRange.boundaryVersion = boundaryVersion
-      break
-    versionRange.records.add(record)
-  ok(versionRange)
+  ## Every commit HEAD contains that no version ending the range does.
+  ##
+  ## Asked of the graph, never of dates. A branch merged after a release
+  ## brings commits older than that release's own, and they are no less
+  ## unreleased for it.
+  ##
+  ## On a track, a prerelease ends the range only while the version it heads
+  ## for is unreleased. Once a release at or past it is merged in, it is the
+  ## prerelease of something that already went out, and the commits it shipped
+  ## are listed again under the version that now heads for the next one. Only
+  ## the naming's own track counts: a track is a channel, and its notes say
+  ## what is new on it, whatever another channel shipped first.
+  let versionTags = ?versionTagsIn(repoRoot, naming, "HEAD")
+  let newestReleases =
+    ?newestOf(repoRoot, versionTags.filterIt(not it.version.isPrerelease()))
+  let maybeBase = baseAmong(newestReleases)
 
-type PendingChanges* = object
-  entries*: seq[ChangeEntry] ## Oldest first - the order a changelog reads in.
-  boundaryVersion*: Option[SemVer]
-    ## The version of the tag the walk stopped at, and the only thing a base may
-    ## be taken from. None means the walk ran out of history without meeting a
-    ## version tag at all - there is no release behind these changes, and
-    ## nothing to guess one from.
+  var bounds = newestReleases
+  if boundary == vbTrackIteration and maybeBase.isSome():
+    let iterations = versionTags.filterIt(
+      it.version.isPrerelease() and it.version.track == naming.track.name and
+        cmpCore(it.version, maybeBase.get) > 0
+    )
+    if iterations.len > 0:
+      bounds = ?newestOf(repoRoot, iterations)
+
+  ok(
+    VersionRange(
+      records: ?gitCommitsIn(repoRoot, "HEAD", bounds.mapIt(it.commit).deduplicate()),
+      boundaryVersion: maybeBase,
+    )
+  )
 
 proc pendingChanges*(
     repoRoot: string,
@@ -269,26 +312,23 @@ proc pendingChanges*(
     effects: var Effects,
     boundary = vbRelease,
 ): Result[PendingChanges, string] =
-  ## Every change since the last version of the package `naming` describes,
+  ## Every change no version of the package `naming` describes went out with,
   ## oldest first - the order a changelog section reads in.
   ##
-  ## The range ends at the first commit going back that such a version went out
-  ## with. With none to be found the walk covers the whole history and
+  ## With no release in HEAD's history the range is the whole of it and
   ## `boundaryVersion` stays empty, which is no release anyone can plan: the
   ## version in the manifest already accounts for that history, so the planner
   ## refuses rather than counting it a second time. A repository adopting
   ## nimver says where its past ends by tagging the version it is already on.
   ##
-  ## Nothing subtler than that on purpose. Cutting the range at, say, the
+  ## Nothing subtler than tags on purpose. Cutting the range at, say, the
   ## commit that introduced `.nimver/config.ini` reads well until a rebase
   ## reorders that commit past its neighbours, at which point the changes
   ## behind it disappear from the release without a word.
   ##
-  ## `boundary` is what a track changes: on one, the newest version tag of any
-  ## kind ends the range, so a prerelease lists only what is new since the one
-  ## before it. Off one, only a release does, so prerelease tags are passed over
-  ## and the release covers the whole cycle.
-  let versionRange = ?commitsSinceLastVersion(repoRoot, naming, boundary)
+  ## `boundary` is what a track changes: off one, only releases end the range,
+  ## so a release covers the whole cycle its prereleases were cut in.
+  let versionRange = ?unreleasedSince(repoRoot, naming, boundary)
 
   var newestFirst: seq[ChangeEntry] = @[]
   var snapshot: Snapshot
