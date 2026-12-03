@@ -23,8 +23,9 @@ type PackageRelease* = object
   manifests*: seq[ProjectManifest]
     ## Plural because a fixed workspace moves every manifest to one version.
   entries*: seq[ChangeEntry]
-    ## What the changelog section lists: the changes since the last version,
-    ## which on a track is the one before this prerelease.
+    ## What the changelog section lists: the changes since the last release,
+    ## or on a track since the last prerelease cut on it for a version not yet
+    ## released.
   current*, next*: SemVer
   level*: BumpLevel
     ## Across every commit since the last release, so it decides the core -
@@ -279,7 +280,7 @@ proc planVersion(
 ): Result[void, string] =
   ## The two walks a version needs, and what each answers. Off a track they are
   ## the same walk: the boundaries coincide, so there is nothing to ask twice.
-  let notesBoundary = if track.hasTrack: vbAnyVersion else: vbRelease
+  let notesBoundary = if track.hasTrack: vbTrackIteration else: vbRelease
   let notes = ?pendingChanges(repoRoot, currentConfig, naming, effects, notesBoundary)
   release.entries = notes.entries.claimedBy(package)
   release.trackLevel = highestBumpLevel(release.entries)
@@ -402,7 +403,7 @@ proc planFixedRelease*(
   var release =
     PackageRelease(manifests: projectWorkspace.packages.mapIt(it.manifests).concat())
   let naming = fixedReleaseNaming(projectWorkspace, track)
-  let notesBoundary = if track.hasTrack: vbAnyVersion else: vbRelease
+  let notesBoundary = if track.hasTrack: vbTrackIteration else: vbRelease
   let notes = ?pendingChanges(repoRoot, currentConfig, naming, effects, notesBoundary)
   release.entries = notes.entries
   release.trackLevel = highestBumpLevel(release.entries)

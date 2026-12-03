@@ -48,11 +48,19 @@ suite "the rules a track's version follows":
     check run("nimver bump", dir).code == 0
     check "v1.1.1-beta.1" in tags(dir)
 
-    # Only what came after the last prerelease, not the whole track.
+    # The first beta is what is new on beta: everything since the release,
+    # whatever alpha shipped first.
     let changelog = readFile(dir / "CHANGELOG.md")
     let betaSection = changelog.split("## [1.1.1-beta.1]")[1].split("## [")[0]
-    check "fix: c" in betaSection
-    check "fix: a" notin betaSection
+    for subject in ["fix: a", "fix: b", "fix: c"]:
+      check subject in betaSection
+
+    discard commitFile(dir, "d.txt", "hi", "fix: d")
+    check run("nimver bump", dir).code == 0
+    let secondBeta =
+      readFile(dir / "CHANGELOG.md").split("## [1.1.1-beta.2]")[1].split("## [")[0]
+    check "fix: d" in secondBeta
+    check "fix: c" notin secondBeta
 
   test "the base is the last release, not the manifest":
     # At 1.1.1-alpha.1 the manifest's core is already the result of bumping
@@ -320,6 +328,76 @@ suite "tracks on parallel lines of development":
     check run("nimver bump", dir).code == 0
 
     check "v1.1.1-alpha.1" in tags(dir)
+
+proc featureOnTrack(dir, trackName, message: string): string =
+  ## Branches `feature` off the current one and cuts a prerelease on it, then
+  ## goes back. Returns the branch it went back to.
+  result = run("git branch --show-current", dir).output.strip()
+  check run("git checkout -q -b feature", dir).code == 0
+  check setTrack(dir, "enter " & trackName).code == 0
+  check commitFile(dir, "feature.txt", "hi", message).code == 0
+  check run("nimver bump", dir).code == 0
+  sleep(1100)
+  check run("git checkout -q " & result, dir).code == 0
+
+proc mergeIntoFeature(dir, mainBranch: string) =
+  ## The manifest and the changelog conflict, both moved on both sides. Which
+  ## side wins does not matter to the version: a prerelease manifest is never a
+  ## base, and neither is a release one the tags have moved past.
+  sleep(1100)
+  check run("git checkout -q feature", dir).code == 0
+  discard run("git merge -q " & mainBranch & " -m \"chore: merge main\"", dir)
+  discard run("git checkout -q --theirs pkg.nimble CHANGELOG.md", dir)
+  discard run("git add -A", dir)
+  check run("git commit -q --no-edit", dir).code == 0
+
+proc section(dir, version: string): string =
+  readFile(dir / "CHANGELOG.md").split("## [" & version & "]")[1].split("## [")[0]
+
+suite "a track whose release went out on another line":
+  ## Two features on tracks of their own, branched from the same release. The
+  ## first lands and is released; the second merges it in.
+
+  test "the prerelease is recut on the next version, with what it shipped":
+    let dir = freshReleasedRepo("track-recut-after-release")
+    let mainBranch = featureOnTrack(dir, "b", "feat: b")
+    check "v1.2.0-b.1" in tags(dir)
+    check commitFile(dir, "a.txt", "hi", "feat: a").code == 0
+    check run("nimver bump", dir).code == 0
+    check "v1.2.0" in tags(dir)
+
+    mergeIntoFeature(dir, mainBranch)
+    check run("nimver bump", dir).code == 0
+    check "v1.3.0-b.1" in tags(dir)
+    check "- feat: b" in section(dir, "1.3.0-b.1")
+    check "feat: a" notin section(dir, "1.3.0-b.1")
+
+  test "a patch released at the prerelease's own core makes it stale too":
+    let dir = freshReleasedRepo("track-recut-after-patch")
+    let mainBranch = featureOnTrack(dir, "b", "fix: b")
+    check "v1.1.1-b.1" in tags(dir)
+    check commitFile(dir, "a.txt", "hi", "fix: a").code == 0
+    check run("nimver bump", dir).code == 0
+    check "v1.1.1" in tags(dir)
+
+    mergeIntoFeature(dir, mainBranch)
+    check run("nimver bump", dir).code == 0
+    check "v1.1.2-b.1" in tags(dir)
+    check "- fix: b" in section(dir, "1.1.2-b.1")
+
+  test "a patch below the prerelease's core leaves it standing, and is new on the track":
+    let dir = freshReleasedRepo("track-patch-below")
+    let mainBranch = featureOnTrack(dir, "b", "feat: b")
+    check "v1.2.0-b.1" in tags(dir)
+    check commitFile(dir, "a.txt", "hi", "fix: a").code == 0
+    check run("nimver bump", dir).code == 0
+    check "v1.1.1" in tags(dir)
+
+    mergeIntoFeature(dir, mainBranch)
+    check run("nimver bump", dir).code == 0
+    check "v1.2.0-b.2" in tags(dir)
+    check "- fix: a" in section(dir, "1.2.0-b.2")
+    check "feat: b" notin section(dir, "1.2.0-b.2")
 
 suite "promoting to 1.0.0 on a track":
   ## `--stable` is said once, on the way in, and the whole cycle holds to it:

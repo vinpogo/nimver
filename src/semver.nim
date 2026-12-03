@@ -39,6 +39,15 @@ func core*(v: SemVer): SemVer =
   ## will be called.
   SemVer(major: v.major, minor: v.minor, patch: v.patch)
 
+func cmpCore*(a, b: SemVer): int =
+  ## Ordered by `major.minor.patch` alone: which release each is, or is heading
+  ## for.
+  result = cmp(a.major, b.major)
+  if result == 0:
+    result = cmp(a.minor, b.minor)
+  if result == 0:
+    result = cmp(a.patch, b.patch)
+
 func onTrack*(v: SemVer, track: string, iteration: int): SemVer =
   SemVer(
     major: v.major, minor: v.minor, patch: v.patch, track: track, iteration: iteration
