@@ -1,5 +1,20 @@
 # Changelog
 
+## [5.7.0] - 2026-12-03
+
+- `nimver status` shows each package's version, track and what the next bump would cut; `nimver list` is deprecated in its favour.
+- `nimver releases [<package>]` lists the versions released in the current branch's history, newest first; `--verbose` includes prereleases.
+
+### history
+- Commits on a branch merged after a release are no longer dropped from the next bump and its changelog.
+
+### Commits
+- fix(history): count unreleased commits by ancestry, not by date
+- fix(history): warn about an unknown commit type once, for the packages it touched
+- feat: add status command, deprecate list
+- feat: add releases command
+- chore: unpin nim bc of weird error
+
 ## [5.6.0] - 2026-11-27
 
 ### Commits
