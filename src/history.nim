@@ -365,6 +365,17 @@ proc pendingChanges*(
     )
   )
 
+proc releasedVersions*(
+    repoRoot: string, naming: ReleaseNaming
+): Result[seq[SemVer], string] =
+  ## Every version of the package HEAD holds a tag of, newest first: the ones
+  ## its history is measured from, so a tag on another branch is not among them.
+  var versions: seq[SemVer] = @[]
+  for versionTag in ?versionTagsIn(repoRoot, naming, "HEAD"):
+    if versionTag.version notin versions:
+      versions.add(versionTag.version)
+  ok(versions.sorted(cmpVersion, Descending))
+
 proc nextIteration*(
     repoRoot: string, naming: ReleaseNaming, core: SemVer
 ): Result[int, string] =

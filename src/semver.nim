@@ -48,6 +48,17 @@ func cmpCore*(a, b: SemVer): int =
   if result == 0:
     result = cmp(a.patch, b.patch)
 
+func cmpVersion*(a, b: SemVer): int =
+  ## Semantic version precedence: a prerelease comes before the release it
+  ## heads for, and prereleases of one core order by track, then iteration.
+  result = cmpCore(a, b)
+  if result == 0:
+    result = cmp(not a.isPrerelease(), not b.isPrerelease())
+  if result == 0:
+    result = cmp(a.track, b.track)
+  if result == 0:
+    result = cmp(a.iteration, b.iteration)
+
 func onTrack*(v: SemVer, track: string, iteration: int): SemVer =
   SemVer(
     major: v.major, minor: v.minor, patch: v.patch, track: track, iteration: iteration

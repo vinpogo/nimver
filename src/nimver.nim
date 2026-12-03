@@ -12,6 +12,7 @@ import ./commands/track
 import ./commands/changelog
 import ./commands/list
 import ./commands/status
+import ./commands/releases
 
 const
   NimblePkgVersion {.strdefine.} = "unknown"
@@ -92,6 +93,24 @@ const
             call: tuple[version: string, package: Option[string]], effects: var Effects
         ): Result[int, string] =
           ?cmdChangelog(?findRepoRoot(), call.package, call.version, effects)
+          ok(0),
+      ),
+      initCommand(
+        name = "releases",
+        summary = "List the versions released in this branch's history, newest first.",
+        options =
+          @[OptionSpec(long: "verbose", short: 'v', help: "also list prereleases")],
+        arguments = @[
+          ArgumentSpec(
+            name: "package",
+            optional: true,
+            help: "only this package, in an independent workspace",
+          )
+        ],
+        handler = proc(
+            call: tuple[package: Option[string], verbose: bool], effects: var Effects
+        ): Result[int, string] =
+          ?cmdReleases(?findRepoRoot(), call.package, call.verbose, effects)
           ok(0),
       ),
       initCommand(
