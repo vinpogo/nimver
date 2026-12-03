@@ -85,7 +85,15 @@ A commit is pending when `HEAD` contains it and none of the package's release ta
 
 On a track, the changelog section lists only what is new on that track since its last prerelease. A prerelease stops counting once its version, or a later one, is released: if `1.2.0` goes out while a branch is at `1.2.0-beta.1`, the branch's next bump cuts `1.3.0-beta.1` and lists everything that was in the `1.2.0-beta.*` prereleases again.
 
-### Reading a release's changelog entry
+### Reading past releases
+
+`releases` lists the versions released in the current branch's history, newest first. Prereleases are left out unless you pass `--verbose`:
+
+```sh
+nimver releases              # every package's, in an independent monorepo
+nimver releases web          # one package's
+nimver releases --verbose    # prereleases too
+```
 
 `changelog` prints the entry `bump` wrote for a version, ready to use as release notes:
 
@@ -312,6 +320,7 @@ nimver init
 nimver install-hooks [--force]
 nimver bump [<package>] [--dry-run] [--stable]
 nimver changelog <version> [<package>]
+nimver releases [<package>] [--verbose]
 nimver status [--verbose]
 nimver track
 nimver track enter <name> [--package <package>] [--stable]

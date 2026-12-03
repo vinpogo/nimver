@@ -2,7 +2,7 @@
 ## themselves: their ordering is what decides a release, since a release takes
 ## the highest level among its pending changes.
 
-import std/[unittest]
+import std/[algorithm, sequtils, unittest]
 import semver
 import results
 
@@ -182,3 +182,14 @@ suite "bump levels":
     check blNone < blPatch
     check blPatch < blMinor
     check blMinor < blMajor
+
+suite "ordering versions":
+  test "a prerelease comes before its release, and after the release before it":
+    let spelled = @["1.1.0", "1.0.0", "1.1.0-beta.1", "1.1.0-alpha.2", "1.1.0-alpha.1"]
+    let ordered = spelled.mapIt(parseSemVer(it).value).sorted(cmpVersion).mapIt($it)
+    check ordered ==
+      @["1.0.0", "1.1.0-alpha.1", "1.1.0-alpha.2", "1.1.0-beta.1", "1.1.0"]
+
+  test "iterations order as numbers, not as text":
+    check cmpVersion(parseSemVer("1.0.0-rc.2").value, parseSemVer("1.0.0-rc.10").value) <
+      0

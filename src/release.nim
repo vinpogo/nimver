@@ -465,6 +465,27 @@ proc planFixedRelease*(
   release.tag = releaseTagFor(projectWorkspace, release.name, release.next)
   ok(release)
 
+proc releaseNamingsFor*(
+    projectWorkspace: Workspace, requestedPackageName: Option[string]
+): Result[seq[tuple[packageName: string, naming: ReleaseNaming]], string] =
+  ## How the releases of each package asked about are named, the way `bump`
+  ## named them: every package when none is asked for.
+  case projectWorkspace.strategy
+  of wsFixed:
+    if requestedPackageName.isSome:
+      return err(
+        "workspace strategy is 'fixed', so every package shares one version. Drop the package argument, or set strategy = independent."
+      )
+    ok(@[("", fixedReleaseNaming(projectWorkspace, noTrack()))])
+  of wsIndependent:
+    let packages =
+      if requestedPackageName.isSome:
+        @[?projectWorkspace.findPackage(requestedPackageName.get)]
+      else:
+        projectWorkspace.packages
+    let apart = projectWorkspace.releasesPackagesApart()
+    ok(packages.mapIt((it.name, newReleaseNaming(it.name, apart))))
+
 proc changelogWrites*(releases: seq[PackageRelease]): seq[ChangelogWrite] =
   var writeIndexByPath = initTable[string, int]()
   for release in releases:
