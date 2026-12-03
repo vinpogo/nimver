@@ -49,6 +49,11 @@ type PackageRelease* = object
   section*: string
   changelogPath*: string
   tag*: string
+  refusal*: string
+    ## Why the package cannot be released from here, empty when nothing stands
+    ## in the way: HEAD holds no release of it to build on. `bump` refuses with
+    ## it; `status` lists the package all the same.
+  advisedTag*: string ## The tag that would give it one, set along with `refusal`.
 
 type StableIntent* = enum
   ## Why a release might cut 1.0.0 rather than bump. The two that are set differ
@@ -88,12 +93,17 @@ func highestBumpLevel*(entries: seq[ChangeEntry]): BumpLevel =
 func hasPendingChanges*(release: PackageRelease): bool =
   release.entries.len > 0
 
+func isRefused*(release: PackageRelease): bool =
+  release.refusal.len > 0
+
 func isReleasable*(release: PackageRelease): bool =
   ## A promotion is releasable on its own: cutting 1.0.0 *is* the release, and
   ## a section with no entries under it is what a ceremonial one should read
   ## like.
-  release.cutsFirstStable or
+  not release.isRefused() and (
+    release.cutsFirstStable or
     (release.hasPendingChanges() and release.trackLevel != blNone)
+  )
 
 func bumpReason*(release: PackageRelease): string =
   ## What moved the version, said so the line cannot be read as a lie. Below
@@ -192,28 +202,26 @@ proc taggableVersion(manifests: seq[ProjectManifest]): Option[SemVer] =
       return some(version.value)
   none(SemVer)
 
-func noReleaseToBuildOn(
-    naming: ReleaseNaming, track: Track, advisedVersion: Option[SemVer]
-): string =
-  ## One refusal with two faces. On a track there is no release to measure the
-  ## prerelease from; off one the manifest's version is itself the only record
-  ## of an untagged history, so bumping it would charge for those changes twice.
-  ##
+func advisedTagFor(naming: ReleaseNaming, advisedVersion: Option[SemVer]): string =
   ## The tag prefix comes from the naming rather than the package name: a lone
   ## package is released as `v1.2.3`, and advising `pkg-v1.2.3` would hand back
   ## a tag nothing recognises.
+  naming.tagPrefix & (
+    if advisedVersion.isSome():
+      $advisedVersion.get
+    else:
+      "<version>"
+  )
+
+func noReleaseToBuildOn(naming: ReleaseNaming, track: Track, tagName: string): string =
+  ## One refusal with two faces. On a track there is no release to measure the
+  ## prerelease from; off one the manifest's version is itself the only record
+  ## of an untagged history, so bumping it would charge for those changes twice.
   let named =
     if naming.packageName.len > 0:
       "package '" & naming.packageName & "' has"
     else:
       "this repository has"
-  let tagName =
-    naming.tagPrefix & (
-      if advisedVersion.isSome():
-        $advisedVersion.get
-      else:
-        "<version>"
-    )
   let rest =
     if track.hasTrack:
       "so a prerelease on track '" & track.name &
@@ -301,7 +309,9 @@ proc planVersion(
   # repository of nothing but `chore:` commits would report nothing to bump and
   # then refuse the moment a `feat:` landed.
   if sinceRelease.boundaryVersion.isNone():
-    return err(noReleaseToBuildOn(naming, track, taggableVersion(package.manifests)))
+    release.advisedTag = advisedTagFor(naming, taggableVersion(package.manifests))
+    release.refusal = noReleaseToBuildOn(naming, track, release.advisedTag)
+    return ok()
   release.level = highestBumpLevel(sinceRelease.entries.claimedBy(package))
 
   # Read before releasability for the same reason as the boundary above:
@@ -421,7 +431,9 @@ proc planFixedRelease*(
     else:
       notes
   if sinceRelease.boundaryVersion.isNone():
-    return err(noReleaseToBuildOn(naming, track, taggableVersion(release.manifests)))
+    release.advisedTag = advisedTagFor(naming, taggableVersion(release.manifests))
+    release.refusal = noReleaseToBuildOn(naming, track, release.advisedTag)
+    return ok(release)
   release.level = highestBumpLevel(sinceRelease.entries)
 
   let intent = stableIntent(promoteToStable, track)

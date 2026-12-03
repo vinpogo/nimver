@@ -65,6 +65,20 @@ nimver bump --dry-run  # what it would do, and the changelog entry it would writ
 git push --follow-tags # pushes the release commit together with its tags
 ```
 
+### Seeing what is pending
+
+`nimver status` shows every package nimver releases, the version it is on, its track, and what the next `bump` would cut:
+
+```text
+web     1.2.0  track 'alpha'  -> 1.3.0-alpha.1    1 chore, 2 feat, 1 fix
+cli     0.4.2                 -> 0.4.3            1 chore, 1 fix, 1 skipped
+api     2.0.0                 nothing to release  1 chore
+docs    1.0.1                 up to date
+shared  0.1.0                 no release tag      (git tag shared-v0.1.0)
+```
+
+The pending commits are counted by type; a breaking change shows as `feat!`. A commit whose type the config does not know is counted as `skipped`: no release counts it. `nimver status --verbose` adds each package's manifests and lists the skipped commits.
+
 ### What counts as pending
 
 A commit is pending when `HEAD` contains it and none of the package's release tags do. That is decided by the commit graph, not by dates: a branch merged after a release still has every one of its commits counted, however old they are. The pending commits decide the bump by their types, measured from the last release `HEAD` contains.
@@ -132,12 +146,7 @@ sourceFiles = "src/cli/src/**"
 
 `sourceFiles` is optional per package, see [Change attribution](#change-attribution).
 
-`nimver list` shows the packages nimver releases, one per line, each with its current version, its manifests, and the track it is on:
-
-```text
-web  1.2.0  packages/web/package.json  track 'alpha'
-cli  0.4.2  packages/cli/cli.nimble
-```
+`nimver status` shows the packages nimver releases, with their version, their track and what is pending (see [Seeing what is pending](#seeing-what-is-pending)). `nimver list`, which showed the packages with their manifests, still works but is deprecated: it goes away in the next major release.
 
 ### Multiple manifests per package
 
@@ -303,7 +312,7 @@ nimver init
 nimver install-hooks [--force]
 nimver bump [<package>] [--dry-run] [--stable]
 nimver changelog <version> [<package>]
-nimver list
+nimver status [--verbose]
 nimver track
 nimver track enter <name> [--package <package>] [--stable]
 nimver track exit [--package <package>]

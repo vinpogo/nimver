@@ -61,6 +61,13 @@ const
             handler = proc(call: ExitCall, effects: var Effects): Result[int, string] =
               ok(0),
           ),
+          initCommand(
+            name = "leave",
+            summary = "Exit, as it used to be called.",
+            hidden = true,
+            handler = proc(call: tuple[], effects: var Effects): Result[int, string] =
+              ok(4),
+          ),
         ],
         handler = proc(call: tuple[], effects: var Effects): Result[int, string] =
           ok(1),
@@ -70,6 +77,13 @@ const
         summary = "Nothing to take.",
         handler = proc(call: tuple[], effects: var Effects): Result[int, string] =
           ok(2),
+      ),
+      initCommand(
+        name = "old",
+        summary = "Kept for those who still type it.",
+        hidden = true,
+        handler = proc(call: tuple[], effects: var Effects): Result[int, string] =
+          ok(3),
       ),
     ],
   )
@@ -304,6 +318,15 @@ suite "help":
         "  tool track exit [--package <package>]\n\nReport."
     )
     check "Commands:\n  enter  Enter.\n  exit   Exit." in track
+
+  test "a hidden command runs, but no help shows it":
+    var effects: Effects
+    check parsed("old").handle(effects).get == 3
+    check parsed("track", "leave").handle(effects).get == 4
+    check parsed("old", "--help").kind == ikPrint
+    check "tool old" notin Sample.overview()
+    check "tool track leave" notin Sample.overview()
+    check "leave" notin parsed("track", "-h").text
 
 suite "nimver's own flags":
   test "-v, --version and version all print the version":
