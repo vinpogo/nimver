@@ -1,4 +1,4 @@
-import std/[algorithm, options, sequtils]
+import std/[algorithm, options, sequtils, sets]
 import results
 import ../config
 import ../sysio
@@ -10,6 +10,19 @@ import ../track
 import ../workspace
 import ../gitutils
 import ../release
+
+proc warnAboutSkipped(
+    release: PackageRelease, warned: var HashSet[string], effects: var Effects
+) =
+  ## Once per commit, however many of the packages it touched are planned.
+  for skipped in release.skipped:
+    if not warned.containsOrIncl(skipped.hash):
+      effects.add(
+        warn(
+          "nimver: skipping " & skipped.hash[0 ..< 8] & ": unknown commit type '" &
+            skipped.commitType & "'"
+        )
+      )
 
 proc plannedReleases(
     repoRoot: string,
@@ -29,14 +42,13 @@ proc plannedReleases(
         "workspace strategy is 'fixed', so `nimver bump` releases every package at once. Drop the package argument, or set strategy = independent."
       )
     # One version across every manifest, so one track: the repository-wide one.
-    ok(
-      @[
-        ?planFixedRelease(
-          repoRoot, projectWorkspace, currentConfig, effects, tracks.default,
-          promoteToStable,
-        )
-      ]
+    let release = ?planFixedRelease(
+      repoRoot, projectWorkspace, currentConfig, effects, tracks.default,
+      promoteToStable,
     )
+    var warned: HashSet[string]
+    release.warnAboutSkipped(warned, effects)
+    ok(@[release])
   of wsIndependent:
     # A bare `bump` releases everything that has pending changes; naming a
     # package narrows the release to that one.
@@ -46,18 +58,19 @@ proc plannedReleases(
       else:
         projectWorkspace.packages
     var planned: seq[PackageRelease] = @[]
+    var warned: HashSet[string]
     for candidate in candidates:
-      planned.add(
-        ?planRelease(
-          repoRoot,
-          projectWorkspace,
-          currentConfig,
-          candidate,
-          effects,
-          tracks.trackFor(candidate.name),
-          promoteToStable,
-        )
+      let release = ?planRelease(
+        repoRoot,
+        projectWorkspace,
+        currentConfig,
+        candidate,
+        effects,
+        tracks.trackFor(candidate.name),
+        promoteToStable,
       )
+      release.warnAboutSkipped(warned, effects)
+      planned.add(release)
     ok(planned)
 
 proc nothingToBumpReason(planned: seq[PackageRelease]): string =
