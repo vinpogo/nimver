@@ -31,6 +31,7 @@ type
     options: seq[OptionSpec]
     arguments: seq[ArgumentSpec]
     commands: seq[CommandSpec]
+    hidden: bool ## Runs, but is left out of the overview and the help.
 
   ## Built by `initCli`.
   Cli* = object
@@ -118,7 +119,7 @@ proc synopsis(name: string, command: CommandSpec): string =
     result.add(" [" & usageOf(option) & "]")
 
 proc synopses(prefix: string, commands: seq[CommandSpec]): seq[string] =
-  for command in commands:
+  for command in commands.filterIt(not it.hidden):
     let name = prefix & " " & command.name
     result.add(synopsis(name, command))
     result.add(synopses(name, command.commands))
@@ -142,8 +143,9 @@ proc helpFor(name: string, command: CommandSpec): string =
   for line in @[synopsis(name, command)] & synopses(name, command.commands):
     result.add("  " & line & "\n")
   result.add("\n" & command.summary)
-  if command.commands.len > 0:
-    result.add(section("Commands", command.commands.mapIt((it.name, it.summary))))
+  let shown = command.commands.filterIt(not it.hidden)
+  if shown.len > 0:
+    result.add(section("Commands", shown.mapIt((it.name, it.summary))))
   if command.arguments.len > 0:
     result.add(section("Arguments", command.arguments.mapIt((usageOf(it), it.help))))
   result.add(
@@ -280,6 +282,7 @@ proc commandFor(
     options: seq[OptionSpec],
     arguments: seq[ArgumentSpec],
     commands: seq[CommandSpec],
+    hidden: bool,
 ): CommandSpec =
   let required = arguments.filterIt(not it.optional)
   doAssert arguments[0 ..< required.len] == required,
@@ -306,6 +309,7 @@ proc commandFor(
     options: options,
     arguments: arguments,
     commands: commands,
+    hidden: hidden,
   )
 
 template initCommand*[T: tuple](
@@ -313,6 +317,7 @@ template initCommand*[T: tuple](
     options: seq[OptionSpec] = @[],
     arguments: seq[ArgumentSpec] = @[],
     commands: seq[CommandSpec] = @[],
+    hidden = false,
     handler: proc(call: T, effects: var Effects): Result[int, string],
 ): CommandSpec =
   ## `handler` takes the command line read into a tuple of the command's
@@ -327,7 +332,7 @@ template initCommand*[T: tuple](
     ): Result[int, string] {.gensym, nimcall.} =
       call(invocation.to(T), effects)
 
-    commandFor(name, summary, run, fieldsOf(T), options, arguments, commands)
+    commandFor(name, summary, run, fieldsOf(T), options, arguments, commands, hidden)
 
 proc handle*(invocation: Invocation, effects: var Effects): Result[int, string] =
   invocation.handler(invocation, effects)

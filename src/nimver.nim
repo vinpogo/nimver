@@ -11,6 +11,7 @@ import ./commands/bump
 import ./commands/track
 import ./commands/changelog
 import ./commands/list
+import ./commands/status
 
 const
   NimblePkgVersion {.strdefine.} = "unknown"
@@ -94,9 +95,26 @@ const
           ok(0),
       ),
       initCommand(
-        name = "list",
+        name = "status",
         summary =
-          "List the packages nimver releases, with their version, manifests and track.",
+          "Show the packages nimver releases, their version and track, and what the next bump cuts.",
+        options = @[
+          OptionSpec(
+            long: "verbose",
+            short: 'v',
+            help: "also show manifests, and the commits skipped for an unknown type",
+          )
+        ],
+        handler = proc(
+            call: tuple[verbose: bool], effects: var Effects
+        ): Result[int, string] =
+          ?cmdStatus(?findRepoRoot(), call.verbose, effects)
+          ok(0),
+      ),
+      initCommand(
+        name = "list",
+        summary = "Deprecated: use `status`.",
+        hidden = true,
         handler = proc(call: tuple[], effects: var Effects): Result[int, string] =
           ?cmdList(?findRepoRoot(), effects)
           ok(0),

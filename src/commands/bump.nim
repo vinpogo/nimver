@@ -48,6 +48,8 @@ proc plannedReleases(
     )
     var warned: HashSet[string]
     release.warnAboutSkipped(warned, effects)
+    if release.isRefused():
+      return err(release.refusal)
     ok(@[release])
   of wsIndependent:
     # A bare `bump` releases everything that has pending changes; naming a
@@ -70,6 +72,8 @@ proc plannedReleases(
         promoteToStable,
       )
       release.warnAboutSkipped(warned, effects)
+      if release.isRefused():
+        return err(release.refusal)
       planned.add(release)
     ok(planned)
 
