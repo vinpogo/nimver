@@ -202,6 +202,16 @@ suite "history":
     check commitFile(dir, "b.txt", "hi", "fix: b").code == 0
     check "1.0.0 -> 2.0.0 (major)" in pending(dir)
 
+  test "a path git would quote is attributed as it is":
+    let dir = freshWorkspaceRepo(
+      "history-unquoted-paths", sharedChanges = "none", strategy = "independent"
+    )
+    check commitFile(dir, "packages/web/größe \"1\".js", "hi", "feat: web").code == 0
+
+    let dryRun = pending(dir)
+    check "web: 1.0.0 -> 1.1.0 (minor)" in dryRun
+    check "cli:" notin dryRun
+
   test "a package added mid-cycle does not claim changes made before it":
     # The layout is read from each commit's own tree, so `cli` cannot pick up a
     # change committed when only `web` was configured.
