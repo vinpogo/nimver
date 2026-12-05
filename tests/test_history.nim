@@ -499,6 +499,30 @@ suite "history merged in from elsewhere":
     check "- fix: on main" in dryRun
     check "- fix: also on branch" in dryRun
 
+  test "each line of history is read under its own configuration":
+    # Walked by date, the commits of two lines alternate. A configuration
+    # changed on one of them must not leak onto the other's commits.
+    let dir = freshRepo("history-config-per-line")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    let configFile = dir / ".nimver" / "config.ini"
+    writeFile(configFile, readFile(configFile).replace("fix = patch", "fix = major"))
+    discard run("git add -A", dir)
+    check run("git commit -q -m \"chore: fixes are major here\"", dir).code == 0
+    sleep(1100)
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "a.txt", "hi", "fix: on main").code == 0
+    sleep(1100)
+    check run("git checkout -q feature", dir).code == 0
+    check commitFile(dir, "b.txt", "hi", "docs: on branch").code == 0
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check run("git merge -q --no-ff -m \"chore: merge feature\" feature", dir).code == 0
+
+    let dryRun = pending(dir)
+    check "1.0.0 -> 1.0.1 (patch)" in dryRun
+    check "- fix: on main" in dryRun
+
 suite "lines of history merged together":
   ## A range is every commit HEAD contains and no release does, read off the
   ## graph. Dates only order what is in it.

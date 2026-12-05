@@ -80,11 +80,13 @@ proc warnWithoutARelease(
   let projectWorkspace = ?loadWorkspace(repoRoot, config, effects)
   let namespaced =
     projectWorkspace.strategy == wsIndependent and projectWorkspace.packages.len > 1
+  var snapshots: SnapshotCache
   for package in projectWorkspace.packages:
     if packageName.isSome and package.name != packageName.get:
       continue
     let naming = newReleaseNaming(package.name, namespaced)
-    let sinceRelease = ?pendingChanges(repoRoot, config, naming, effects, vbRelease)
+    let sinceRelease =
+      ?pendingChanges(repoRoot, config, naming, snapshots, effects, vbRelease)
     if sinceRelease.boundaryVersion.isNone():
       let tagExample =
         if namespaced:

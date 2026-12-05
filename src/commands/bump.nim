@@ -9,6 +9,7 @@ import ../semver
 import ../track
 import ../workspace
 import ../gitutils
+import ../history
 import ../release
 
 proc warnAboutSkipped(
@@ -42,8 +43,9 @@ proc plannedReleases(
         "workspace strategy is 'fixed', so `nimver bump` releases every package at once. Drop the package argument, or set strategy = independent."
       )
     # One version across every manifest, so one track: the repository-wide one.
+    var snapshots: SnapshotCache
     let release = ?planFixedRelease(
-      repoRoot, projectWorkspace, currentConfig, effects, tracks.default,
+      repoRoot, projectWorkspace, currentConfig, snapshots, effects, tracks.default,
       promoteToStable,
     )
     var warned: HashSet[string]
@@ -61,12 +63,14 @@ proc plannedReleases(
         projectWorkspace.packages
     var planned: seq[PackageRelease] = @[]
     var warned: HashSet[string]
+    var snapshots: SnapshotCache
     for candidate in candidates:
       let release = ?planRelease(
         repoRoot,
         projectWorkspace,
         currentConfig,
         candidate,
+        snapshots,
         effects,
         tracks.trackFor(candidate.name),
         promoteToStable,

@@ -55,6 +55,11 @@ type
       ## through a merge from another repository's history, a `git subtree`
       ## mirror's say, and is none of the project's changes.
 
+  SnapshotCache* = object
+    ## How the repository stood at each commit a run has read. A run walks the
+    ## same commits once for every package it plans, and twice on a track.
+    byCommit: Table[string, ref Snapshot]
+
 proc newSnapshot*(config: NimverConfig, workspace: Workspace): Snapshot =
   Snapshot(config: config, workspace: workspace)
 
@@ -161,6 +166,27 @@ proc changesTheSetup(snapshot: Snapshot, record: CommitRecord): bool =
     elif snapshot.workspace.packages.anyIt(path in it.manifestRelativePaths):
       return true
   false
+
+proc at(
+    snapshots: var SnapshotCache,
+    repoRoot, revision: string,
+    currentConfig: NimverConfig,
+    effects: var Effects,
+): Result[ref Snapshot, string] =
+  if revision notin snapshots.byCommit:
+    let snapshot = new Snapshot
+    snapshot[] = ?snapshotAt(repoRoot, revision, currentConfig, effects)
+    snapshots.byCommit[revision] = snapshot
+  ok(snapshots.byCommit[revision])
+
+proc carryOver(
+    snapshots: var SnapshotCache, record: CommitRecord, snapshot: ref Snapshot
+) =
+  ## A commit that left the setup alone is read the way its parent is. Kept
+  ## for every line of history at once: the walk goes by date, so the parent
+  ## may come up only after commits of other branches.
+  if record.parentHash.len > 0 and not snapshot[].changesTheSetup(record):
+    discard snapshots.byCommit.hasKeyOrPut(record.parentHash, snapshot)
 
 proc changeFor*(
     snapshot: Snapshot, record: CommitRecord, skipped: var seq[SkippedCommit]
@@ -320,6 +346,7 @@ proc pendingChanges*(
     repoRoot: string,
     currentConfig: NimverConfig,
     naming: ReleaseNaming,
+    snapshots: var SnapshotCache,
     effects: var Effects,
     boundary = vbRelease,
 ): Result[PendingChanges, string] =
@@ -343,19 +370,13 @@ proc pendingChanges*(
 
   var newestFirst: seq[ChangeEntry] = @[]
   var skippedNewestFirst: seq[SkippedCommit] = @[]
-  var snapshot: Snapshot
-  # A snapshot carries over only to the parent of the commit it was read at,
-  # and only when that commit left the setup alone. The walk goes by date, so
-  # after a merge the next commit may be on another line of history entirely.
-  var snapshotHoldsFor = ""
   for record in versionRange.records:
-    if record.hash != snapshotHoldsFor:
-      snapshot = ?snapshotAt(repoRoot, record.hash, currentConfig, effects)
+    let snapshot = ?snapshots.at(repoRoot, record.hash, currentConfig, effects)
     if not snapshot.foreign:
-      let change = ?snapshot.changeFor(record, skippedNewestFirst)
+      let change = ?snapshot[].changeFor(record, skippedNewestFirst)
       if change.isSome():
         newestFirst.add(change.get())
-    snapshotHoldsFor = if snapshot.changesTheSetup(record): "" else: record.parentHash
+    snapshots.carryOver(record, snapshot)
 
   ok(
     PendingChanges(
