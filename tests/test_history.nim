@@ -202,6 +202,26 @@ suite "history":
     check commitFile(dir, "b.txt", "hi", "fix: b").code == 0
     check "1.0.0 -> 2.0.0 (major)" in pending(dir)
 
+  test "a path git would quote is attributed as it is":
+    let dir = freshWorkspaceRepo(
+      "history-unquoted-paths", sharedChanges = "none", strategy = "independent"
+    )
+    check commitFile(dir, "packages/web/größe \"1\".js", "hi", "feat: web").code == 0
+
+    let dryRun = pending(dir)
+    check "web: 1.0.0 -> 1.1.0 (minor)" in dryRun
+    check "cli:" notin dryRun
+
+  test "a path holding a separator byte leaves the paths beside it alone":
+    let dir = freshWorkspaceRepo(
+      "history-separator-paths", sharedChanges = "none", strategy = "independent"
+    )
+    writeFile(dir / "a\x1eb.txt", "hi")
+    writeFile(dir / "a\x1fb.txt", "hi")
+    check commitFile(dir, "packages/web/x.js", "hi", "feat: web").code == 0
+
+    check "web: 1.0.0 -> 1.1.0 (minor)" in pending(dir)
+
   test "a package added mid-cycle does not claim changes made before it":
     # The layout is read from each commit's own tree, so `cli` cannot pick up a
     # change committed when only `web` was configured.
@@ -488,6 +508,30 @@ suite "history merged in from elsewhere":
     check "- feat: on branch" in dryRun
     check "- fix: on main" in dryRun
     check "- fix: also on branch" in dryRun
+
+  test "each line of history is read under its own configuration":
+    # Walked by date, the commits of two lines alternate. A configuration
+    # changed on one of them must not leak onto the other's commits.
+    let dir = freshRepo("history-config-per-line")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    let configFile = dir / ".nimver" / "config.ini"
+    writeFile(configFile, readFile(configFile).replace("fix = patch", "fix = major"))
+    discard run("git add -A", dir)
+    check run("git commit -q -m \"chore: fixes are major here\"", dir).code == 0
+    sleep(1100)
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "a.txt", "hi", "fix: on main").code == 0
+    sleep(1100)
+    check run("git checkout -q feature", dir).code == 0
+    check commitFile(dir, "b.txt", "hi", "docs: on branch").code == 0
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check run("git merge -q --no-ff -m \"chore: merge feature\" feature", dir).code == 0
+
+    let dryRun = pending(dir)
+    check "1.0.0 -> 1.0.1 (patch)" in dryRun
+    check "- fix: on main" in dryRun
 
 suite "lines of history merged together":
   ## A range is every commit HEAD contains and no release does, read off the

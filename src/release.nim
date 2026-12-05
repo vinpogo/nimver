@@ -289,19 +289,21 @@ proc planVersion(
     package: WorkspacePackage,
     intent: StableIntent,
     release: var PackageRelease,
+    snapshots: var SnapshotCache,
     effects: var Effects,
 ): Result[void, string] =
   ## The two walks a version needs, and what each answers. Off a track they are
   ## the same walk: the boundaries coincide, so there is nothing to ask twice.
   let notesBoundary = if track.hasTrack: vbTrackIteration else: vbRelease
-  let notes = ?pendingChanges(repoRoot, currentConfig, naming, effects, notesBoundary)
+  let notes =
+    ?pendingChanges(repoRoot, currentConfig, naming, snapshots, effects, notesBoundary)
   release.entries = notes.entries.claimedBy(package)
   release.skipped = notes.skipped.claimedBy(package)
   release.trackLevel = highestBumpLevel(release.entries)
 
   let sinceRelease =
     if track.hasTrack:
-      ?pendingChanges(repoRoot, currentConfig, naming, effects, vbRelease)
+      ?pendingChanges(repoRoot, currentConfig, naming, snapshots, effects, vbRelease)
     else:
       notes
   # Before releasability: having a release behind you is a property of the
@@ -347,6 +349,7 @@ proc planRelease*(
     projectWorkspace: Workspace,
     currentConfig: NimverConfig,
     package: WorkspacePackage,
+    snapshots: var SnapshotCache,
     effects: var Effects,
     track = noTrack(),
     promoteToStable = false,
@@ -366,6 +369,7 @@ proc planRelease*(
     package,
     stableIntent(promoteToStable, track),
     release,
+    snapshots,
     effects,
   )
   if not release.isReleasable():
@@ -409,6 +413,7 @@ proc planFixedRelease*(
     repoRoot: string,
     projectWorkspace: Workspace,
     currentConfig: NimverConfig,
+    snapshots: var SnapshotCache,
     effects: var Effects,
     track = noTrack(),
     promoteToStable = false,
@@ -420,14 +425,15 @@ proc planFixedRelease*(
     PackageRelease(manifests: projectWorkspace.packages.mapIt(it.manifests).concat())
   let naming = fixedReleaseNaming(projectWorkspace, track)
   let notesBoundary = if track.hasTrack: vbTrackIteration else: vbRelease
-  let notes = ?pendingChanges(repoRoot, currentConfig, naming, effects, notesBoundary)
+  let notes =
+    ?pendingChanges(repoRoot, currentConfig, naming, snapshots, effects, notesBoundary)
   release.entries = notes.entries
   release.skipped = notes.skipped
   release.trackLevel = highestBumpLevel(release.entries)
 
   let sinceRelease =
     if track.hasTrack:
-      ?pendingChanges(repoRoot, currentConfig, naming, effects, vbRelease)
+      ?pendingChanges(repoRoot, currentConfig, naming, snapshots, effects, vbRelease)
     else:
       notes
   if sinceRelease.boundaryVersion.isNone():
