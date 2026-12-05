@@ -25,6 +25,41 @@ suite "hooks":
     check "unknown commit type 'bogus'" in output
     check run("git log --oneline", dir).output.count("bogus") == 0
 
+  test "a merge commit is accepted whatever its message says":
+    let dir = freshRepo("hook-merge-commit")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    check commitFile(dir, "a.txt", "hi", "feat: on branch").code == 0
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "b.txt", "hi", "fix: on main").code == 0
+
+    let (output, code) = run("git merge --no-ff --no-edit feature", dir)
+    check code == 0
+    check "does not match" notin output
+    check run("git log -1 --format=%s", dir).output.strip() == "Merge branch 'feature'"
+
+  test "a conflicted merge is concluded whatever its message says":
+    let dir = freshRepo("hook-conflicted-merge")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    check commitFile(dir, "a.txt", "branch", "feat: on branch").code == 0
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "a.txt", "main", "fix: on main").code == 0
+    check run("git merge --no-edit feature", dir).code != 0
+
+    writeFile(dir / "a.txt", "both")
+    discard run("git add -A", dir)
+    check run("git commit --no-edit", dir).code == 0
+    check run("git log -1 --format=%s", dir).output.strip() == "Merge branch 'feature'"
+
+  test "a commit that only says Merge is still checked":
+    let dir = freshRepo("hook-merge-lookalike")
+    let (output, code) = commitFile(dir, "a.txt", "hi", "Merge the two parsers")
+    check code != 0
+    check "does not match" in output
+
   test "the hook works when nimver is not on the hook's PATH":
     let dir = freshRepo("hook-off-path")
     let withoutNimver =
