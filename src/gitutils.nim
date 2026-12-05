@@ -8,6 +8,11 @@ type CommitRecord* = object
   message*: string
   changedPaths*: seq[string]
 
+type TreeChange* = object
+  path*: string
+  staged*: bool
+  edited*: bool ## Changed in the working tree and not staged.
+
 const
   RecordSeparator = "\x1e"
   FieldSeparator = "\x1f"
@@ -158,6 +163,31 @@ proc gitPathsAtRevision*(
       ?runGit(@["-C", repoRoot, "ls-tree", "-z", "--name-only", revision, "--"] & paths)
     )
   )
+
+proc gitTreeChanges*(repoRoot: string): Result[seq[TreeChange], string] =
+  ## The tracked files that differ from HEAD, staged or not. Asked without the
+  ## index refresh `git status` would otherwise write back.
+  let entries = nulSeparated(
+    ?runGit(
+      @[
+        "--no-optional-locks", "-C", repoRoot, "status", "--porcelain", "-z",
+        "--untracked-files=no",
+      ]
+    )
+  )
+  var changes: seq[TreeChange] = @[]
+  var index = 0
+  while index < entries.len:
+    let entry = entries[index]
+    if entry.len > 3:
+      changes.add(
+        TreeChange(
+          path: entry[3 .. ^1], staged: entry[0] != ' ', edited: entry[1] != ' '
+        )
+      )
+    # A rename or a copy names the path it came from in an entry of its own.
+    index += (if entry[0] in {'R', 'C'}: 2 else: 1)
+  ok(changes)
 
 proc tagExists*(repoRoot: string, tag: string): Result[bool, string] =
   ## Asked before a release writes anything: `git tag` refusing a name it

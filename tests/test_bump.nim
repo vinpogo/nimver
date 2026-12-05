@@ -118,6 +118,67 @@ suite "a tag that is already taken":
     check readFile(dir / "pkg.nimble").contains("1.0.0")
     check run("git rev-parse HEAD", dir).output == headBefore
 
+suite "a release commit holds the release and nothing else":
+  test "staged changes are refused, and nothing is written":
+    let dir = freshRepo("bump-staged-changes")
+    check commitFile(dir, "a.txt", "hi", "feat: a").code == 0
+    writeFile(dir / "wip.txt", "half done")
+    discard run("git add wip.txt", dir)
+
+    let headBefore = run("git rev-parse HEAD", dir).output
+    let (output, code) = run("nimver bump", dir)
+    check code != 0
+    check "staged changes would go into the release commit: wip.txt" in output
+    check readFile(dir / "pkg.nimble").contains("1.0.0")
+    check run("git rev-parse HEAD", dir).output == headBefore
+    check "v1.1.0" notin tags(dir)
+
+  test "an edited manifest is refused":
+    let dir = freshRepo("bump-edited-manifest")
+    check commitFile(dir, "a.txt", "hi", "feat: a").code == 0
+    writeFile(dir / "pkg.nimble", readFile(dir / "pkg.nimble") & "author = \"me\"\n")
+
+    let (output, code) = run("nimver bump", dir)
+    check code != 0
+    check "uncommitted edits would go into the release commit: pkg.nimble" in output
+    check "v1.1.0" notin tags(dir)
+
+  test "an edit to a file the release does not write is left alone":
+    let dir = freshRepo("bump-unrelated-edit")
+    check commitFile(dir, "a.txt", "hi", "feat: a").code == 0
+    writeFile(dir / "a.txt", "edited")
+
+    check run("nimver bump", dir).code == 0
+    check "v1.1.0" in tags(dir)
+    check readFile(dir / "a.txt") == "edited"
+    check "a.txt" notin run("git show --name-only --format= HEAD", dir).output
+
+  test "a merge in progress is refused":
+    let dir = freshRepo("bump-merge-in-progress")
+    check commitFile(dir, "setup.txt", "hi", "chore: set up nimver").code == 0
+    let mainBranch = run("git branch --show-current", dir).output.strip()
+    check run("git checkout -q -b feature", dir).code == 0
+    check commitFile(dir, "a.txt", "branch", "feat: on branch").code == 0
+    check run("git checkout -q " & mainBranch, dir).code == 0
+    check commitFile(dir, "a.txt", "main", "fix: on main").code == 0
+    check run("git merge --no-edit feature", dir).code != 0
+
+    let (output, code) = run("nimver bump", dir)
+    check code != 0
+    check "a merge is in progress" in output
+    check "v1.0.1" notin tags(dir)
+
+  test "a dry run warns, and still shows the release":
+    let dir = freshRepo("bump-dry-run-staged")
+    check commitFile(dir, "a.txt", "hi", "feat: a").code == 0
+    writeFile(dir / "wip.txt", "half done")
+    discard run("git add wip.txt", dir)
+
+    let (output, code) = run("nimver bump --dry-run", dir)
+    check code == 0
+    check "staged changes would go into the release commit: wip.txt" in output
+    check "Would tag v1.1.0" in output
+
 suite "a history no tag bounds":
   ## Walking to the root commit and bumping from the manifest counted changes
   ## the manifest version already accounted for, doubling the release. There is
