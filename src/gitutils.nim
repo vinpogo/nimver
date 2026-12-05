@@ -15,11 +15,24 @@ const
 proc tryRunGit(args: seq[string]): Result[CommandResult, string] =
   runCommand("git", args)
 
+proc failed(args: seq[string], message: string): string =
+  "git " & args.join(" ") & " failed: " & message.strip()
+
 proc runGit*(args: seq[string]): Result[string, string] =
-  let (output, code) = ?tryRunGit(args)
-  if code != 0:
-    return err("git " & args.join(" ") & " failed: " & output.strip())
-  ok(output)
+  ## A `git` command that reads: what it prints on stdout, and nothing of what
+  ## it says on stderr unless it fails.
+  let ran = ?tryRunGit(args)
+  if ran.exitCode != 0:
+    return err(failed(args, ran.errorOutput))
+  ok(ran.output)
+
+proc runMutatingGit*(args: seq[string]): Result[void, string] =
+  ## A `git` command that changes the repository, and may run hooks that say
+  ## anything at any length: kept only to explain a failure.
+  let ran = ?runCommand("git", args, mergeErrors = true)
+  if ran.exitCode != 0:
+    return err(failed(args, ran.output))
+  ok()
 
 proc findRepoRoot*(): Result[string, string] =
   ok((?runGit(@["rev-parse", "--show-toplevel"])).strip())
@@ -100,10 +113,10 @@ proc gitTagsByCommit*(
 proc gitFileAtRevision*(
     repoRoot, revision, path: string
 ): Result[Option[string], string] =
-  let (output, code) = ?tryRunGit(@["-C", repoRoot, "show", revision & ":" & path])
-  if code != 0:
+  let shown = ?tryRunGit(@["-C", repoRoot, "show", revision & ":" & path])
+  if shown.exitCode != 0:
     return ok(none(string))
-  ok(some(output))
+  ok(some(shown.output))
 
 func listedNames(listing: string): seq[string] =
   listing.splitLines().filterIt(it.strip().len > 0).mapIt(it.strip())

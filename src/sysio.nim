@@ -1,13 +1,16 @@
 ## Filesystem, process and CLI primitives. Whatever can fail answers with a
 ## Result rather than raising.
 
-import std/[os, osproc, sequtils, strutils, sugar]
+import std/[os, osproc, streams, sugar]
 import results
 export
   os.`/`, os.parentDir, os.extractFilename, os.isAbsolute, os.splitFile,
   os.relativePath, os.lastPathPart, os.changeFileExt
 
-type CommandResult* = tuple[output: string, exitCode: int]
+type CommandResult* = object
+  output*: string
+  errorOutput*: string ## Empty when the command ran with `mergeErrors`.
+  exitCode*: int
 
 const ExecutablePermissions = {
   fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec, fpOthersRead,
@@ -46,12 +49,30 @@ proc regularFilesIn(directory: string): seq[string] =
 proc filesIn*(directory: string): Result[seq[string], string] =
   catch(regularFilesIn(directory)).mapErr(e => e.msg)
 
+proc collect(process: Process, mergeErrors: bool): CommandResult =
+  process.inputStream.close()
+  result.output = process.outputStream.readAll()
+  if not mergeErrors:
+    result.errorOutput = process.errorStream.readAll()
+  result.exitCode = process.waitForExit()
+
 proc runCommand*(
-    command: string, arguments: seq[string]
+    command: string, arguments: seq[string], mergeErrors = false
 ): Result[CommandResult, string] =
-  catch(execCmdEx(command & " " & arguments.mapIt(it.quoteShell).join(" "))).mapErr(
-    e => e.msg
-  )
+  ## Started directly, not through a shell. Kept apart, stderr is read only
+  ## once stdout has closed, so a command filling the stderr pipe first would
+  ## block: fine for one that only reads, while one running user code - a `git
+  ## commit` and its hooks - needs `mergeErrors`.
+  let options =
+    if mergeErrors:
+      {poUsePath, poStdErrToStdOut}
+    else:
+      {poUsePath}
+  let process = ?catch(startProcess(command, args = arguments, options = options))
+    .mapErr(e => e.msg)
+  let collected = catch(process.collect(mergeErrors)).mapErr(e => e.msg)
+  discard catch(process.close())
+  collected
 
 proc cliArgs*(): seq[string] =
   commandLineParams()
