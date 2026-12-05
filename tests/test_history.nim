@@ -212,6 +212,16 @@ suite "history":
     check "web: 1.0.0 -> 1.1.0 (minor)" in dryRun
     check "cli:" notin dryRun
 
+  test "a path holding a separator byte leaves the paths beside it alone":
+    let dir = freshWorkspaceRepo(
+      "history-separator-paths", sharedChanges = "none", strategy = "independent"
+    )
+    writeFile(dir / "a\x1eb.txt", "hi")
+    writeFile(dir / "a\x1fb.txt", "hi")
+    check commitFile(dir, "packages/web/x.js", "hi", "feat: web").code == 0
+
+    check "web: 1.0.0 -> 1.1.0 (minor)" in pending(dir)
+
   test "a package added mid-cycle does not claim changes made before it":
     # The layout is read from each commit's own tree, so `cli` cannot pick up a
     # change committed when only `web` was configured.

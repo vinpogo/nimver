@@ -13,9 +13,7 @@ type TreeChange* = object
   staged*: bool
   edited*: bool ## Changed in the working tree and not staged.
 
-const
-  RecordSeparator = "\x1e"
-  FieldSeparator = "\x1f"
+const FieldSeparator = "\x1f"
 
 proc tryRunGit(args: seq[string]): Result[CommandResult, string] =
   runCommand("git", args)
@@ -54,13 +52,34 @@ func nulSeparated(listing: string): seq[string] =
   ## `-z` output: names exactly as they are, never quoted, each ending in a NUL.
   listing.split('\0').filterIt(it.len > 0)
 
-func changedPathsIn(listing: string): seq[string] =
-  ## Under `-z` the formatted message ends in a NUL, and a newline precedes the
-  ## first path when there is one.
-  var paths = listing
-  paths.removePrefix("\0")
+func commitRecordIn(entry: string): Option[CommitRecord] =
+  ## One commit of `git log -z`: its formatted header up to the first NUL, then
+  ## a newline and its paths when it has any.
+  var entry = entry
+  entry.removePrefix("\0")
+  let headerEnd = entry.find('\0')
+  let header =
+    if headerEnd == -1:
+      entry
+    else:
+      entry[0 ..< headerEnd]
+  let fields = header.split(FieldSeparator)
+  if fields.len < 3:
+    return none(CommitRecord)
+  var paths =
+    if headerEnd == -1:
+      ""
+    else:
+      entry[headerEnd + 1 .. ^1]
   paths.removePrefix("\n")
-  nulSeparated(paths)
+  some(
+    CommitRecord(
+      hash: fields[0].strip(),
+      parentHash: fields[1].strip(),
+      message: fields[2 .. ^1].join(FieldSeparator).strip(),
+      changedPaths: nulSeparated(paths),
+    )
+  )
 
 proc gitCommitsIn*(
     repoRoot: string, revision: string, excluding: seq[string] = @[]
@@ -75,26 +94,18 @@ proc gitCommitsIn*(
       "--no-merges",
       "--name-only",
       "-z",
-      "--format=" & RecordSeparator & "%H" & FieldSeparator & "%P" & FieldSeparator &
-        "%B" & FieldSeparator,
+      "--format=%x00%H" & FieldSeparator & "%P" & FieldSeparator & "%B",
       revision,
     ] & (if excluding.len > 0: @["--not"] & excluding else: @[])
   )
-  ok(
-    log
-      .split(RecordSeparator)
-      .filterIt(it.strip().len > 0)
-      .mapIt(it.split(FieldSeparator))
-      .filterIt(it.len >= 4)
-      .mapIt(
-        CommitRecord(
-          hash: it[0].strip(),
-          parentHash: it[1].strip(),
-          message: it[2].strip(),
-          changedPaths: changedPathsIn(it[3]),
-        )
-      )
-  )
+  # Every commit opens with a NUL, right after the one that closed the commit
+  # before it. A path list holds no empty entry, so nowhere else do two meet.
+  var records: seq[CommitRecord] = @[]
+  for entry in log.split("\0\0"):
+    let record = commitRecordIn(entry)
+    if record.isSome():
+      records.add(record.get)
+  ok(records)
 
 func tagCommit(parts: seq[string]): string =
   if parts.len >= 3:
