@@ -42,8 +42,7 @@ proc markExecutable*(path: string): Effect =
 
 proc git(arguments: seq[string]): Effect =
   proc(): Result[void, string] =
-    discard ?runGit(arguments)
-    ok()
+    runMutatingGit(arguments)
 
 proc stage*(repoRoot, path: string): Effect =
   git(@["-C", repoRoot, "add", "-A", "--", path])
