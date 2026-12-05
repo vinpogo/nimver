@@ -45,6 +45,18 @@ proc gitPath*(repoRoot: string, relative: string): Result[string, string] =
   else:
     ok(repoRoot / resolved)
 
+func nulSeparated(listing: string): seq[string] =
+  ## `-z` output: names exactly as they are, never quoted, each ending in a NUL.
+  listing.split('\0').filterIt(it.len > 0)
+
+func changedPathsIn(listing: string): seq[string] =
+  ## Under `-z` the formatted message ends in a NUL, and a newline precedes the
+  ## first path when there is one.
+  var paths = listing
+  paths.removePrefix("\0")
+  paths.removePrefix("\n")
+  nulSeparated(paths)
+
 proc gitCommitsIn*(
     repoRoot: string, revision: string, excluding: seq[string] = @[]
 ): Result[seq[CommitRecord], string] =
@@ -57,6 +69,7 @@ proc gitCommitsIn*(
       "log",
       "--no-merges",
       "--name-only",
+      "-z",
       "--format=" & RecordSeparator & "%H" & FieldSeparator & "%P" & FieldSeparator &
         "%B" & FieldSeparator,
       revision,
@@ -73,7 +86,7 @@ proc gitCommitsIn*(
           hash: it[0].strip(),
           parentHash: it[1].strip(),
           message: it[2].strip(),
-          changedPaths: it[3].splitLines().mapIt(it.strip()).filterIt(it.len > 0),
+          changedPaths: changedPathsIn(it[3]),
         )
       )
   )
@@ -122,7 +135,11 @@ func listedNames(listing: string): seq[string] =
   listing.splitLines().filterIt(it.strip().len > 0).mapIt(it.strip())
 
 proc gitRootEntryNames*(repoRoot, revision: string): Result[seq[string], string] =
-  ok(listedNames(?runGit(@["-C", repoRoot, "ls-tree", "--name-only", revision & ":"])))
+  ok(
+    nulSeparated(
+      ?runGit(@["-C", repoRoot, "ls-tree", "-z", "--name-only", revision & ":"])
+    )
+  )
 
 proc gitIndependentCommits*(
     repoRoot: string, commits: seq[string]
@@ -137,8 +154,8 @@ proc gitPathsAtRevision*(
 ): Result[seq[string], string] =
   ## Those of `paths` that exist in the revision's tree.
   ok(
-    listedNames(
-      ?runGit(@["-C", repoRoot, "ls-tree", "--name-only", revision, "--"] & paths)
+    nulSeparated(
+      ?runGit(@["-C", repoRoot, "ls-tree", "-z", "--name-only", revision, "--"] & paths)
     )
   )
 
