@@ -65,10 +65,12 @@ proc plannedFor(
 ): Result[seq[PackageRelease], string] =
   ## One release per package, in config order. A fixed workspace has one
   ## release, which every package's row shows.
+  var snapshots: SnapshotCache
   case projectWorkspace.strategy
   of wsFixed:
-    let release =
-      ?planFixedRelease(repoRoot, projectWorkspace, config, effects, tracks.default)
+    let release = ?planFixedRelease(
+      repoRoot, projectWorkspace, config, snapshots, effects, tracks.default
+    )
     ok(projectWorkspace.packages.mapIt(release))
   of wsIndependent:
     var planned: seq[PackageRelease]
@@ -79,6 +81,7 @@ proc plannedFor(
           projectWorkspace,
           config,
           package,
+          snapshots,
           effects,
           tracks.trackFor(package.name),
         )
