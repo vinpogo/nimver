@@ -1,4 +1,4 @@
-import std/[algorithm, options, sequtils, sets]
+import std/[algorithm, options, sequtils, sets, strutils]
 import results
 import ../config
 import ../sysio
@@ -166,6 +166,49 @@ proc checkTagsAreFree(
       )
   ok()
 
+const OperationsInProgress = [
+  ("MERGE_HEAD", "a merge"),
+  ("CHERRY_PICK_HEAD", "a cherry-pick"),
+  ("REVERT_HEAD", "a revert"),
+  ("rebase-merge", "a rebase"),
+  ("rebase-apply", "a rebase or `git am`"),
+]
+
+proc writtenPaths(repoRoot: string, releases: seq[PackageRelease]): HashSet[string] =
+  for release in releases:
+    for manifest in release.manifests:
+      result.incl(normalizeRepoPath(relativePath(manifest.filePath, repoRoot)))
+    result.incl(normalizeRepoPath(relativePath(release.changelogPath, repoRoot)))
+
+proc obstaclesToCommitting(
+    repoRoot: string, releases: seq[PackageRelease]
+): Result[seq[string], string] =
+  ## What the release commit would take along besides the release. It commits
+  ## whatever is staged, and finishes whatever operation is in progress.
+  var obstacles: seq[string] = @[]
+  for (fileName, operation) in OperationsInProgress:
+    if pathExists(?gitPath(repoRoot, fileName)):
+      obstacles.add(operation & " is in progress. Finish or abort it first.")
+
+  let changes = ?gitTreeChanges(repoRoot)
+  let staged = changes.filterIt(it.staged).mapIt(it.path)
+  if staged.len > 0:
+    obstacles.add(
+      "staged changes would go into the release commit: " & staged.join(", ") &
+        ". Commit or unstage them first."
+    )
+  let written = writtenPaths(repoRoot, releases)
+  let edited = changes.filterIt(it.edited and it.path in written).mapIt(it.path)
+  if edited.len > 0:
+    obstacles.add(
+      "uncommitted edits would go into the release commit: " & edited.join(", ") &
+        ". Commit or discard them first."
+    )
+  ok(obstacles)
+
+func notReadyToCommit(obstacles: seq[string]): string =
+  "the working tree is not ready for a release commit:\n  - " & obstacles.join("\n  - ")
+
 proc releaseEffects(
     repoRoot: string, projectWorkspace: Workspace, releases: seq[PackageRelease]
 ): Result[Effects, string] =
@@ -231,9 +274,14 @@ proc cmdBump*(
     return ok()
 
   effects.add(reportPlanned(projectWorkspace, releases))
+  let obstacles = ?obstaclesToCommitting(repoRoot, releases)
   if dryRun:
+    if obstacles.len > 0:
+      effects.add(warn("nimver: " & notReadyToCommit(obstacles)))
     effects.add(reportDryRun(releases))
     return ok()
+  if obstacles.len > 0:
+    return err(notReadyToCommit(obstacles))
   ?checkTagsAreFree(repoRoot, releases)
   effects.add(?releaseEffects(repoRoot, projectWorkspace, releases))
   ok()

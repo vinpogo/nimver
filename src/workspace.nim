@@ -31,7 +31,7 @@ type
       ## Advice about detected siblings, worth saying once about the working
       ## tree and never about each commit behind it; empty when there is none.
 
-proc normalizeRepoPath(path: string): string =
+proc normalizeRepoPath*(path: string): string =
   result = path.replace('\\', '/')
   while result.startsWith("./"):
     result = result[2 .. ^1]
