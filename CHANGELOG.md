@@ -1,5 +1,23 @@
 # Changelog
 
+## [5.7.1] - 2026-12-07
+
+### bump
+- `bump` refuses while a merge, rebase, cherry-pick or revert is in progress, while anything is staged, or while a manifest or changelog it writes has uncommitted edits. `--dry-run` warns about the same.
+
+### Commits
+- fix(git): run git without a shell, keeping stderr out of what is parsed
+- fix(history): read paths git would quote as they are
+- perf(history): read each commit's setup once per run
+- fix(hooks): accept merge commits whatever their message
+- fix(bump): refuse a release commit that would take along more than the release
+- docs(todo): add machine-readable output
+- docs(todo): add revert pairing
+- docs(todo): add lockfile versions
+- docs(todo): add shallow-clone detection
+- docs(todo): add changelog links
+- fix(history): keep filenames out of how commits are split apart
+
 ## [5.7.0] - 2026-12-03
 
 - `nimver status` shows each package's version, track and what the next bump would cut; `nimver list` is deprecated in its favour.
