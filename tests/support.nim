@@ -347,6 +347,19 @@ proc freshReleasedRepo*(name: string, version = "1.0.0"): string =
   let commandResult = run("nimver bump", result)
   doAssert commandResult.code == 0, "first release failed: " & commandResult.output
 
+proc freshShallowClone*(name: string): string =
+  ## A one-commit-deep clone of a repository released at 1.0.0 with a feature
+  ## on top, the way `actions/checkout` clones by default: the release tag
+  ## points behind the cut, so the clone has neither it nor its commit.
+  let source = freshRepo(name & "-source")
+  commitAll(source, "chore: configure nimver")
+  discard commitFile(source, "a.txt", "hi", "feat: a")
+  result = TestRepoRoot / name
+  resetDir(result)
+  let commandResult =
+    run("git clone -q --depth 1 file://" & source & " " & result, TestRepoRoot)
+  doAssert commandResult.code == 0, "shallow clone failed: " & commandResult.output
+
 proc setTrack*(dir, subcommand: string): tuple[output: string, code: int] =
   run("nimver track " & subcommand, dir)
 

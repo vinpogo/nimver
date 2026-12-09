@@ -207,3 +207,9 @@ proc tagExists*(repoRoot: string, tag: string): Result[bool, string] =
     @["-C", repoRoot, "rev-parse", "--verify", "--quiet", "refs/tags/" & tag]
   )
   ok(lookup.exitCode == 0)
+
+proc gitIsShallow*(repoRoot: string): Result[bool, string] =
+  ok(
+    (?runGit(@["-C", repoRoot, "rev-parse", "--is-shallow-repository"])).strip() ==
+      "true"
+  )

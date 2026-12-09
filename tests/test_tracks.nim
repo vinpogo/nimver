@@ -136,6 +136,14 @@ suite "a track needs a release to build on":
     check "git tag v1.0.0" in refused.output
       # not `pkg-v1.0.0`, which is not this repo's shape
 
+  test "a shallow clone is warned to fetch the full history on entering":
+    let dir = freshShallowClone("track-shallow")
+    let entered = setTrack(dir, "enter alpha")
+    check entered.code == 0
+    check "shallow clone" in entered.output
+    check "git fetch --unshallow --tags" in entered.output
+    check "git tag" notin entered.output
+
   test "what a refused bump said before refusing is still said, and first":
     let dir = freshRepo("track-warning-before-refusal")
     discard run("git tag -d v1.0.0", dir)
