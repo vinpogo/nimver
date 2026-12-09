@@ -9,7 +9,8 @@ suite "changelog":
 
     let (output, code) = run("nimver changelog 1.1.0", dir)
     check code == 0
-    check output == "- A is here.\n\n### Commits\n- feat: add a\n"
+    check output ==
+      "- A is here.\n\n### Commits\n" & commitLine(dir, "feat: add a") & "\n"
 
   test "accepts the version as its tag spells it":
     let dir = freshRepo("changelog-v-prefix")
@@ -26,7 +27,7 @@ suite "changelog":
 
     let (output, code) = run("nimver changelog 1.1.0", dir)
     check code == 0
-    check output == "### Commits\n- feat: add a\n"
+    check output == "### Commits\n" & commitLine(dir, "feat: add a") & "\n"
 
   test "a prerelease is found by its full version":
     let dir = freshReleasedRepo("changelog-prerelease")
@@ -70,11 +71,15 @@ suite "changelog":
 
     let (alpha, alphaCode) = run("nimver changelog 1.1.0 alpha", dir)
     check alphaCode == 0
-    check alpha == "### Commits\n- chore: configure workspace\n- feat: add alpha\n"
+    check alpha ==
+      "### Commits\n" & commitLine(dir, "chore: configure workspace") & "\n" &
+      commitLine(dir, "feat: add alpha") & "\n"
 
     let (beta, betaCode) = run("nimver changelog 1.0.1 beta", dir)
     check betaCode == 0
-    check beta == "### Commits\n- chore: configure workspace\n- fix: patch beta\n"
+    check beta ==
+      "### Commits\n" & commitLine(dir, "chore: configure workspace") & "\n" &
+      commitLine(dir, "fix: patch beta") & "\n"
 
     let (output, code) = run("nimver changelog 1.1.0 beta", dir)
     check code != 0
@@ -100,11 +105,15 @@ suite "changelog":
 
     let (web, webCode) = run("nimver changelog 1.1.0 web", dir)
     check webCode == 0
-    check web == "### Commits\n- chore: configure workspace\n- feat: add web\n"
+    check web ==
+      "### Commits\n" & commitLine(dir, "chore: configure workspace") & "\n" &
+      commitLine(dir, "feat: add web") & "\n"
 
     let (cli, cliCode) = run("nimver changelog 1.0.1 cli", dir)
     check cliCode == 0
-    check cli == "### Commits\n- chore: configure workspace\n- fix: mend cli\n"
+    check cli ==
+      "### Commits\n" & commitLine(dir, "chore: configure workspace") & "\n" &
+      commitLine(dir, "fix: mend cli") & "\n"
 
   test "a fixed workspace has one changelog and refuses a package":
     let dir = freshWorkspaceRepo("changelog-fixed")
@@ -113,7 +122,9 @@ suite "changelog":
 
     let (output, code) = run("nimver changelog 1.1.0", dir)
     check code == 0
-    check output == "### Commits\n- chore: configure workspace\n- feat: add web\n"
+    check output ==
+      "### Commits\n" & commitLine(dir, "chore: configure workspace") & "\n" &
+      commitLine(dir, "feat: add web") & "\n"
 
     let (refused, refusedCode) = run("nimver changelog 1.1.0 web", dir)
     check refusedCode != 0

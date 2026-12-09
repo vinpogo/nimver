@@ -11,6 +11,7 @@ const ChangesRelPrefix* = ".nimver/changes/"
   ## bookkeeping rather than anyone's source: attribution skips them.
 
 type ChangeEntry* = object
+  hash*: string
   commitType*: string
   scope*: string
   bumpLevel*: BumpLevel

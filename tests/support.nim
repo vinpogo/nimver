@@ -367,3 +367,11 @@ proc manifestVersion*(dir, manifestRelativePath: string): string =
       if jsonParts.len >= 2:
         return jsonParts[1].strip().strip(chars = {'"', ','})
   ""
+
+proc commitLine*(dir, subject: string): string =
+  ## The changelog line for the commit with `subject`, short hash and all.
+  for line in run("git log --format=%H%x09%s", dir).output.splitLines():
+    let fields = line.split('\t', maxsplit = 1)
+    if fields.len == 2 and fields[1] == subject:
+      return "- " & subject & " (" & fields[0][0 ..< 7] & ")"
+  doAssert false, "no commit '" & subject & "' in " & dir
