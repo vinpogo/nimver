@@ -224,6 +224,34 @@ suite "a history no tag bounds":
     check run("git rev-parse HEAD", dir).output == headBefore
     check tags(dir) == @["cli-v1.0.0"]
 
+suite "a shallow clone":
+  ## `actions/checkout` fetches one commit and no tags. The release tag is
+  ## missing there although it exists, so tagging is the wrong advice.
+
+  test "is told to fetch the full history, not to tag":
+    let dir = freshShallowClone("shallow-bump")
+    let refused = run("nimver bump", dir)
+    check refused.code != 0
+    check "no release tag" in refused.output
+    check "shallow clone" in refused.output
+    check "git fetch --unshallow --tags" in refused.output
+    check "fetch-depth: 0" in refused.output
+    check "git tag" notin refused.output
+
+  test "a dry run is refused the same way":
+    let dir = freshShallowClone("shallow-dry-run")
+    let refused = run("nimver bump --dry-run", dir)
+    check refused.code != 0
+    check "git fetch --unshallow --tags" in refused.output
+    check "Would tag" notin refused.output
+
+  test "releases once the advised fetch is done":
+    let dir = freshShallowClone("shallow-unshallowed")
+    check run("git fetch -q --unshallow --tags", dir).code == 0
+    let (output, code) = run("nimver bump --dry-run", dir)
+    check code == 0
+    check "1.0.0 -> 1.1.0" in output
+
 suite "below 1.0.0 a bump is held a notch down":
   ## What `^0.4.2` already means to npm and to cargo: the minor is the breaking
   ## axis down here and the major is not yet the project's to spend. Each

@@ -5,8 +5,8 @@ import ../effects
 import ../config
 import ../track
 import ../history
-import ../semver
 import ../workspace
+import ../release
 
 proc tagShape(trackName: string): string =
   if trackName.len > 0:
@@ -88,21 +88,16 @@ proc warnWithoutARelease(
     let sinceRelease =
       ?pendingChanges(repoRoot, config, naming, snapshots, effects, vbRelease)
     if sinceRelease.boundaryVersion.isNone():
-      let tagExample =
-        if namespaced:
-          "git tag " & package.name & "-v" & $(?currentVersion(package))
-        else:
-          "git tag v" & $(?currentVersion(package))
+      let advice = ?missingReleaseAdvice(repoRoot, naming, package.manifests)
       effects.add(
         warn(
-          "nimver: " & (
-            if namespaced:
-              "package '" & package.name & "' has"
+          "nimver: " & naming.lacksReleaseTag() &
+            ", so a prerelease will have nothing to be based on. " & (
+            if advice.shallowClone:
+              "This is a shallow clone, so the tag may only be missing from it. Fetch the full history: "
             else:
-              "this repository has"
-          ) &
-            " no release tag in this branch's history, so a prerelease will have nothing to be based on. Tag the version it is already on: " &
-            tagExample
+              "Tag the version it is already on: "
+          ) & advice.command
         )
       )
   ok()
