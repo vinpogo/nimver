@@ -59,6 +59,9 @@
           ];
 
           nativeBuildInputs = [ pkgs.makeWrapper ];
+
+          # The suites take minutes to run, and every consumer builds from source; `checks` runs them.
+          doCheck = false;
           nativeCheckInputs = [
             pkgs.gitMinimal
             pkgs.writableTmpDirAsHomeHook
@@ -121,7 +124,7 @@
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt);
 
       checks = forAllSystems (system: {
-        nimver = self.packages.${system}.nimver;
+        nimver = self.packages.${system}.nimver.overrideAttrs { doCheck = true; };
         results-matches-nimble-lock =
           if nim-results.rev == lockedResults then
             nixpkgs.legacyPackages.${system}.runCommand "results-matches-nimble-lock" { } "touch $out"
