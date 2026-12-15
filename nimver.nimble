@@ -1,6 +1,6 @@
 # Package
 
-version       = "5.7.1"
+version       = "5.7.2"
 author        = "vingy"
 description   = "A package to manage semantic versioning from commit messages"
 license       = "MIT"

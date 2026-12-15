@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.7.2] - 2026-12-15
+
+### nix
+- Installing nimver through the Nix flake no longer runs its test suites, so the build takes seconds instead of minutes.
+
+### Commits
+- perf(nix): skip the test suites when building the package
+
 ## [5.7.1] - 2026-12-07
 
 ### bump
