@@ -2,7 +2,8 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    # Release tags only: not the major tag `publish` moves, e.g. `v5`.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch:
 
 # Least privilege by default; only the job that creates the release gets write.
@@ -100,3 +101,18 @@ jobs:
           # A tag carrying a track is a prerelease, and GitHub should say so
           # rather than offer it as the latest.
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Move the major tag
+        # Workflows pin the actions as `vinpogo/nimver/bump@v5`, which follows
+        # the newest 5.x release. A prerelease leaves it where it is, and so
+        # does a release older than the newest: a backport, or a late run.
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          major="${GITHUB_REF_NAME%%.*}"
+          newest="$(git ls-remote --tags --refs origin "$major.*" | sed 's|.*refs/tags/||' | grep -v -- - | sort -V | tail -n 1)"
+          if [ "$newest" != "$GITHUB_REF_NAME" ]; then
+            echo "Leaving $major alone: $newest is newer than $GITHUB_REF_NAME."
+            exit 0
+          fi
+          git tag --force "$major" "$GITHUB_SHA"
+          git push --force origin "refs/tags/$major"
