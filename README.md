@@ -102,6 +102,28 @@ nimver changelog 1.2.0       # or v1.2.0, or a prerelease: 1.3.0-rc.1
 nimver changelog 1.2.0 web   # in an independent monorepo, name the package
 ```
 
+### In scripts
+
+`nimver bump --json` (with or without `--dry-run`) prints the releases as JSON on stdout and everything else on stderr:
+
+```json
+{
+  "dryRun": false,
+  "releases": [
+    {
+      "package": "web",
+      "previousVersion": "1.2.0",
+      "version": "1.3.0",
+      "tag": "web-v1.3.0",
+      "prerelease": false,
+      "changelog": "### Commits\n- feat: add search"
+    }
+  ]
+}
+```
+
+`releases` is empty when there is nothing to bump, and `package` is `null` in a fixed workspace.
+
 ## Below 1.0.0
 
 A package whose major version is `0` makes none of the promises semver makes for a released one: `^0.4.2` lets a consumer take `0.4.3` and no further. The minor is already the breaking axis down there, so nimver holds every bump a notch down until you say the project is ready:
@@ -318,7 +340,7 @@ refuses `--package`.
 ```
 nimver init
 nimver install-hooks [--force]
-nimver bump [<package>] [--dry-run] [--stable]
+nimver bump [<package>] [--dry-run] [--stable] [--json]
 nimver changelog <version> [<package>]
 nimver releases [<package>] [--verbose]
 nimver status [--verbose]

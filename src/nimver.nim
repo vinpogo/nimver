@@ -63,6 +63,10 @@ const
           OptionSpec(
             long: "stable", short: 's', help: "cut 1.0.0 rather than another 0.x"
           ),
+          OptionSpec(
+            long: "json",
+            help: "print the releases as JSON on stdout, everything else on stderr",
+          ),
         ],
         arguments = @[
           ArgumentSpec(
@@ -72,10 +76,12 @@ const
           )
         ],
         handler = proc(
-            call: tuple[package: Option[string], dryRun, stable: bool],
+            call: tuple[package: Option[string], dryRun, stable, json: bool],
             effects: var Effects,
         ): Result[int, string] =
-          ?cmdBump(?findRepoRoot(), call.package, call.dryRun, call.stable, effects)
+          ?cmdBump(
+            ?findRepoRoot(), call.package, call.dryRun, call.stable, call.json, effects
+          )
           ok(0),
       ),
       initCommand(
