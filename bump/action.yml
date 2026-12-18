@@ -1,0 +1,91 @@
+name: nimver bump
+description: >-
+  Release what the Conventional Commits since the last release add up to: push
+  the release commit and tag, and create the GitHub release.
+author: vingy
+branding:
+  icon: tag
+  color: blue
+
+inputs:
+  package:
+    description: Release only this package, in an independent workspace.
+    required: false
+    default: ""
+  stable:
+    description: Cut 1.0.0 rather than another 0.x.
+    required: false
+    default: "false"
+  dry-run:
+    description: >-
+      Work out the release and write it to the job summary, without committing,
+      tagging or pushing anything.
+    required: false
+    default: "false"
+  github-release:
+    description: Create a GitHub release for each tag, with its changelog entry as the notes.
+    required: false
+    default: "true"
+  token:
+    description: >-
+      Pushes the release and creates the GitHub release. Needs contents: write.
+      What the default token pushes does not start other workflows: pass a
+      GitHub App or personal access token for that, or to push past branch
+      protection.
+    required: false
+    default: ${{ github.token }}
+  git-user-name:
+    description: Author and committer of the release commit and tags.
+    required: false
+    default: github-actions[bot]
+  git-user-email:
+    description: Email of the release commit's author and committer.
+    required: false
+    default: 41898282+github-actions[bot]@users.noreply.github.com
+  nimver-version:
+    description: >-
+      The nimver version to run. Defaults to the version of the release the
+      action is pinned to.
+    required: false
+    default: ""
+
+outputs:
+  released:
+    description: >-
+      `true` when a release was pushed, or a retry picked up one that already
+      was. `false` when there was nothing to release, and on a dry run.
+    value: ${{ steps.bump.outputs.released }}
+  releases:
+    description: >-
+      The releases cut (or, on a dry run, the ones that would be), as the JSON
+      array `nimver bump --json` reports. Empty array when there was nothing to
+      release.
+    value: ${{ steps.bump.outputs.releases }}
+  version:
+    description: The version cut, when exactly one release was.
+    value: ${{ steps.bump.outputs.version }}
+  tag:
+    description: The tag created, when exactly one release was.
+    value: ${{ steps.bump.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install nimver
+      shell: bash
+      env:
+        NIMVER_VERSION: ${{ inputs.nimver-version }}
+      run: bash "$GITHUB_ACTION_PATH/../setup/install.sh"
+
+    - id: bump
+      name: Release
+      shell: bash
+      env:
+        INPUT_PACKAGE: ${{ inputs.package }}
+        INPUT_STABLE: ${{ inputs.stable }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_GITHUB_RELEASE: ${{ inputs.github-release }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_GIT_USER_NAME: ${{ inputs.git-user-name }}
+        INPUT_GIT_USER_EMAIL: ${{ inputs.git-user-email }}
+      run: bash "$GITHUB_ACTION_PATH/bump.sh"

@@ -5,8 +5,9 @@ cut off from the history. Either way, `--merged HEAD` does not find it, and
 nimver refuses with advice that is wrong there: "Tag the version it is already
 on (`git tag v1.2.0`)", although that tag exists on the remote.
 
-`actions/checkout` clones one commit deep by default, so the planned GitHub
-Action runs into this.
+`actions/checkout` clones one commit deep by default. The `bump` action
+unshallows before it runs nimver, but a workflow that runs `nimver` itself
+after `setup`, or any other CI, still runs into this.
 
 ## Sketch
 
