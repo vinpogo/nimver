@@ -44,6 +44,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test the bump action
+        run: bash tests/bump_action.sh
+
   nix:
     # Builds the flake's package, which runs every suite again inside the Nix
     # sandbox, and checks that flake.nix pins the results commit nimble.lock does.

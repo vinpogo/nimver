@@ -124,6 +124,27 @@ nimver changelog 1.2.0 web   # in an independent monorepo, name the package
 
 `releases` is empty when there is nothing to bump, and `package` is `null` in a fixed workspace.
 
+## GitHub Actions
+
+- `vinpogo/nimver/setup@v5` puts `nimver` on the `PATH`.
+- `vinpogo/nimver/bump@v5` releases the branch it runs on: it pushes the release commit and tags, and creates a GitHub release for each tag.
+
+```yaml
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vinpogo/nimver/bump@v5
+```
+
+Inputs and outputs are described in [`bump/action.yml`](bump/action.yml). If a run fails after pushing, re-run it: it creates only the GitHub releases that are missing.
+
+What the default `GITHUB_TOKEN` pushes does not trigger other workflows, and it cannot push past branch protection. If you need either, pass a GitHub App token (from `actions/create-github-app-token`) as `token`.
+
 ## Below 1.0.0
 
 A package whose major version is `0` makes none of the promises semver makes for a released one: `^0.4.2` lets a consumer take `0.4.3` and no further. The minor is already the breaking axis down there, so nimver holds every bump a notch down until you say the project is ready:

@@ -1,0 +1,28 @@
+name: nimver setup
+description: Install nimver, semantic versioning from Conventional Commits.
+author: vingy
+branding:
+  icon: tag
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      The nimver version to install, e.g. 5.8.0. Defaults to the version of the
+      release the action is pinned to.
+    required: false
+    default: ""
+
+outputs:
+  version:
+    description: The nimver version installed.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        NIMVER_VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
