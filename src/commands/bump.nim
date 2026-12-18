@@ -1,4 +1,4 @@
-import std/[algorithm, options, sequtils, sets, strutils]
+import std/[algorithm, json, options, sequtils, sets, strutils]
 import results
 import ../config
 import ../sysio
@@ -91,12 +91,14 @@ proc nothingToBumpReason(planned: seq[PackageRelease]): string =
   else:
     "No changes since the last release."
 
+type Progress = proc(message: string): Effect {.nimcall.}
+
 proc reportPlanned(
-    projectWorkspace: Workspace, releases: seq[PackageRelease]
+    projectWorkspace: Workspace, releases: seq[PackageRelease], progress: Progress
 ): Effects =
   for release in releases:
     result.add(
-      say(
+      progress(
         "Bumping " & releaseLabelFor(projectWorkspace, release) & ": " & $release.current &
           " -> " & $release.next & " (" & release.bumpReason() & ")"
       )
@@ -210,7 +212,10 @@ func notReadyToCommit(obstacles: seq[string]): string =
   "the working tree is not ready for a release commit:\n  - " & obstacles.join("\n  - ")
 
 proc releaseEffects(
-    repoRoot: string, projectWorkspace: Workspace, releases: seq[PackageRelease]
+    repoRoot: string,
+    projectWorkspace: Workspace,
+    releases: seq[PackageRelease],
+    progress: Progress,
 ): Result[Effects, string] =
   ## Every file's new contents are worked out before anything is queued, so a
   ## manifest that cannot be rewritten fails the run before it changes anything.
@@ -231,31 +236,53 @@ proc releaseEffects(
   for (manifest, contents) in manifestWrites:
     effects.add(writeTo(manifest.filePath, contents))
     effects.add(
-      say("Updated " & manifest.filePath & " (" & manifest.displayName() & ")")
+      progress("Updated " & manifest.filePath & " (" & manifest.displayName() & ")")
     )
   for (path, contents) in changelogContents:
     effects.add(writeTo(path, contents))
-    effects.add(say("Updated " & path))
+    effects.add(progress("Updated " & path))
 
   for (manifest, _) in manifestWrites:
     effects.add(stage(repoRoot, manifest.filePath))
   for (path, _) in changelogContents:
     effects.add(stage(repoRoot, path))
   effects.add(commit(repoRoot, releaseCommitSubject(projectWorkspace, releases)))
-  effects.add(say("Created release commit."))
+  effects.add(progress("Created release commit."))
 
   for release in releases:
     effects.add(tag(repoRoot, release.tag))
-    effects.add(say("Created tag " & release.tag))
+    effects.add(progress("Created tag " & release.tag))
   ok(effects)
+
+func releasesJson(releases: seq[PackageRelease], dryRun: bool): string =
+  ## What `--json` prints, the only thing it prints to stdout. Released
+  ## versions depend on its shape, so a field once added keeps its meaning.
+  var listed = newJArray()
+  for release in releases:
+    listed.add(
+      %*{
+        "package": (if release.name.len > 0: %release.name
+        else: newJNull()),
+        "previousVersion": $release.current,
+        "version": $release.next,
+        "tag": release.tag,
+        "prerelease": release.next.isPrerelease(),
+        "changelog": sectionWithoutHeading(release.section),
+      }
+    )
+  pretty(%*{"dryRun": dryRun, "releases": listed})
 
 proc cmdBump*(
     repoRoot: string,
     requestedPackageName: Option[string],
     dryRun: bool,
     promoteToStable: bool,
+    json: bool,
     effects: var Effects,
 ): Result[void, string] =
+  ## With `json`, what is said for people goes to stderr, leaving stdout to the
+  ## one document a script reads.
+  let progress: Progress = if json: warn else: say
   let config = ?loadUserConfig(repoRoot)
   let tracks = ?readTracks(repoRoot)
   let projectWorkspace = ?loadWorkspace(repoRoot, config, effects)
@@ -270,18 +297,27 @@ proc cmdBump*(
   # same way every time, whatever order the config declares them in.
   let releases = planned.filterIt(it.isReleasable()).sortedByIt(it.name)
   if releases.len == 0:
-    effects.add(say(nothingToBumpReason(planned) & " Nothing to bump."))
+    effects.add(progress(nothingToBumpReason(planned) & " Nothing to bump."))
+    if json:
+      effects.add(say(releasesJson(releases, dryRun)))
     return ok()
 
-  effects.add(reportPlanned(projectWorkspace, releases))
+  effects.add(reportPlanned(projectWorkspace, releases, progress))
   let obstacles = ?obstaclesToCommitting(repoRoot, releases)
   if dryRun:
     if obstacles.len > 0:
       effects.add(warn("nimver: " & notReadyToCommit(obstacles)))
-    effects.add(reportDryRun(releases))
+    effects.add(
+      if json:
+        @[say(releasesJson(releases, dryRun))]
+      else:
+        reportDryRun(releases)
+    )
     return ok()
   if obstacles.len > 0:
     return err(notReadyToCommit(obstacles))
   ?checkTagsAreFree(repoRoot, releases)
-  effects.add(?releaseEffects(repoRoot, projectWorkspace, releases))
+  effects.add(?releaseEffects(repoRoot, projectWorkspace, releases, progress))
+  if json:
+    effects.add(say(releasesJson(releases, dryRun)))
   ok()

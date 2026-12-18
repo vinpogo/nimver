@@ -1,23 +1,18 @@
 # Machine-readable output
 
-`status`, `releases` and `bump` only print text meant for people. Anything that
-drives nimver from a script has to scrape lines like `Created tag v1.2.3`.
-
-## Why
-
-- The planned GitHub Action needs the next version, the tag and the changelog
-  section `bump` cut.
-- CI cannot tell "nothing to bump" from a release: both exit 0.
+`bump --json` exists (see README, "In scripts"). `status` and `releases` still
+only print text meant for people, so anything that drives them from a script
+has to scrape their columns.
 
 ## Sketch
 
-- A `--json` flag on `status`, `releases` and `bump` (including `--dry-run`).
-- Per package: name, current version, track, next version, tag, bump level,
-  changelog section, and the refusal and advised tag when there is one.
-- Only the JSON goes to stdout. Warnings stay on stderr.
+- The same `--json` flag on `status` and `releases`, in the shape `bump`
+  started: camelCase keys, `package` null for a repository-wide release.
+- `status` per package: name, current version, track, next version, tag,
+  pending counts, and the refusal and advised tag when there is one.
+- Only the JSON goes to stdout. Everything else goes to stderr.
 
 ## Open questions
 
-- Is the JSON shape a public interface from day one? Once it is released,
-  changing it is a breaking change.
-- One flag for every command, or a dedicated command for scripts?
+- The `bump --json` shape is public now: a field it carries keeps its name and
+  meaning, or the change is breaking.

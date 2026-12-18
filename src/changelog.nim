@@ -104,6 +104,14 @@ func sectionBody*(changelog, label: string): Option[string] =
     return none(string)
   some(body.join("\n").strip())
 
+func sectionWithoutHeading*(section: string): string =
+  ## What `nimver changelog` prints for a section `buildSection` made.
+  let headingEnd = section.find('\n')
+  if headingEnd == -1:
+    ""
+  else:
+    section[headingEnd + 1 .. ^1].strip()
+
 func withSection*(existing: Option[string], section: string): string =
   ## A changelog with `section` as its newest entry; `existing` is the file as
   ## it stands, if there is one.
