@@ -40,6 +40,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Provide unzip
+        # setup-nim-action unpacks nim with unzip, which the Git Bash of the
+        # windows-2025 image no longer has (Git for Windows 2.56).
+        if: runner.os == 'Windows'
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
+
       - uses: jiro4989/setup-nim-action@cb1fc1270b117457dd0d9f610ec981fad3369cec # v2.3.0
         with:
           nim-version: "2.2.12"
