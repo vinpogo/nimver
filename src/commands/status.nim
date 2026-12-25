@@ -24,7 +24,7 @@ func breakdown(release: PackageRelease): string =
 func outcome(release: PackageRelease): seq[string] =
   ## Where the package goes on the next `bump`, and what says so.
   if release.isRefused():
-    @["no release tag", "(git tag " & release.advisedTag & ")"]
+    @["no release tag", "(" & release.advisedCommand & ")"]
   elif release.isReleasable():
     @[
       "-> " & $release.next,

@@ -14,8 +14,10 @@ proc entry(
     releaseNote = "",
     breakingNote = "",
     scope = "",
+    hash = "0123456789abcdef0123456789abcdef01234567",
 ): ChangeEntry =
   ChangeEntry(
+    hash: hash,
     commitType: commitType,
     scope: scope,
     bumpLevel: level,
@@ -58,8 +60,8 @@ suite "the commit list":
     )
     check section ==
       [
-        "## [1.1.0] - " & today, "", "### Commits", "- feat: add a thing",
-        "- fix(parser): mend a thing", "",
+        "## [1.1.0] - " & today, "", "### Commits", "- feat: add a thing (0123456)",
+        "- fix(parser): mend a thing (0123456)", "",
       ].join("\n")
 
   test "headers are listed verbatim, prefix and marker and all":
@@ -75,16 +77,29 @@ suite "the commit list":
     let section = buildSection(
       parseSemVer("1.1.0").value,
       @[
-        entry("fix", "fix: first"),
-        entry("feat", "feat: middle", level = blMinor),
-        entry("fix", "fix: last"),
+        entry("fix", "fix: first", hash = "1111111aaaa"),
+        entry("feat", "feat: middle", level = blMinor, hash = "2222222bbbb"),
+        entry("fix", "fix: last", hash = "3333333cccc"),
       ],
     )
     check section.count("### Commits") == 1
-    check "- fix: first\n- feat: middle\n- fix: last" in section
+    check "- fix: first (1111111)\n- feat: middle (2222222)\n- fix: last (3333333)" in
+      section
     check "### Features" notin section
     check "### Fixes" notin section
     check "### Other Changes" notin section
+
+  test "each commit carries its short hash":
+    let section = buildSection(
+      parseSemVer("1.0.1").value,
+      @[
+        entry(
+          "fix", "fix: mend a thing", hash = "87104e6f7ecd219a742429e03c2de169cc998d4b"
+        )
+      ],
+    )
+    check "- fix: mend a thing (87104e6)\n" in section
+    check "87104e6f" notin section
 
   test "only the first line of a message is kept":
     let section = buildSection(
@@ -115,7 +130,7 @@ suite "release notes":
     check section ==
       [
         "## [1.1.0] - " & today, "", "- Types now accept uppercase letters.", "",
-        "### Commits", "- feat: widen the parser", "",
+        "### Commits", "- feat: widen the parser (0123456)", "",
       ].join("\n")
 
   test "a scope gives the note a section of its own":
@@ -295,4 +310,4 @@ suite "reading a section back":
       "cli",
     )
     check sectionBody("# Changelog\n\n" & section, "cli 1.3.0") ==
-      some("- Noted.\n\n### Commits\n- feat: a")
+      some("- Noted.\n\n### Commits\n- feat: a (0123456)")

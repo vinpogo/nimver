@@ -83,6 +83,11 @@ suite "status":
     )
     check run("nimver bump --dry-run", dir).code != 0
 
+  test "a shallow clone is listed with the fetch that brings its tags":
+    let dir = freshShallowClone("status-shallow")
+    check run("nimver status", dir) ==
+      ("pkg  1.0.0  no release tag  (git fetch --unshallow --tags)\n", 0)
+
   test "manifests that disagree on the version are refused":
     let dir = freshWorkspaceRepo("status-mismatch", strategy = "independent")
     writeFile(dir / "packages" / "cli" / "cli.nimble", "version = \"2.0.0\"\n")

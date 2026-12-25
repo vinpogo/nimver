@@ -24,6 +24,9 @@ proc subjectOf(entry: ChangeEntry): string =
   else:
     line
 
+func shortHash(entry: ChangeEntry): string =
+  entry.hash[0 ..< 7]
+
 proc breakingBullet(entry: ChangeEntry): string =
   ## What the break was, in the most deliberate wording the commit offers.
   if entry.breakingNote.len > 0:
@@ -82,7 +85,7 @@ proc buildSection*(
   if entries.len > 0:
     parts.add("\n### Commits")
     for e in entries:
-      parts.add("- " & firstLine(e.message))
+      parts.add("- " & firstLine(e.message) & " (" & e.shortHash() & ")")
 
   parts.join("\n") & "\n"
 

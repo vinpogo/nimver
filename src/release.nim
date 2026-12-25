@@ -10,6 +10,7 @@ import semver
 import track
 import workspace
 import history
+import gitutils
 
 const ChangelogName = "CHANGELOG.md"
 
@@ -53,7 +54,9 @@ type PackageRelease* = object
     ## Why the package cannot be released from here, empty when nothing stands
     ## in the way: HEAD holds no release of it to build on. `bump` refuses with
     ## it; `status` lists the package all the same.
-  advisedTag*: string ## The tag that would give it one, set along with `refusal`.
+  advisedCommand*: string
+    ## What would give it one, set along with `refusal`: the tag to create, or
+    ## in a shallow clone the fetch that brings the tags in.
 
 type StableIntent* = enum
   ## Why a release might cut 1.0.0 rather than bump. The two that are set differ
@@ -213,24 +216,52 @@ func advisedTagFor(naming: ReleaseNaming, advisedVersion: Option[SemVer]): strin
       "<version>"
   )
 
-func noReleaseToBuildOn(naming: ReleaseNaming, track: Track, tagName: string): string =
-  ## One refusal with two faces. On a track there is no release to measure the
-  ## prerelease from; off one the manifest's version is itself the only record
-  ## of an untagged history, so bumping it would charge for those changes twice.
-  let named =
-    if naming.packageName.len > 0:
-      "package '" & naming.packageName & "' has"
-    else:
-      "this repository has"
+type MissingReleaseAdvice* = object
+  ## What gives a package with no release tag in HEAD's history one. In a
+  ## shallow clone the tag is far more likely cut off than never made:
+  ## `actions/checkout` fetches one commit and no tags.
+  shallowClone*: bool
+  command*: string
+
+proc missingReleaseAdvice*(
+    repoRoot: string, naming: ReleaseNaming, manifests: seq[ProjectManifest]
+): Result[MissingReleaseAdvice, string] =
+  if ?gitIsShallow(repoRoot):
+    ok(
+      MissingReleaseAdvice(shallowClone: true, command: "git fetch --unshallow --tags")
+    )
+  else:
+    ok(
+      MissingReleaseAdvice(
+        command: "git tag " & advisedTagFor(naming, taggableVersion(manifests))
+      )
+    )
+
+func lacksReleaseTag*(naming: ReleaseNaming): string =
+  if naming.packageName.len > 0:
+    "package '" & naming.packageName & "' has no release tag in this branch's history"
+  else:
+    "this repository has no release tag in this branch's history"
+
+func noReleaseToBuildOn(
+    naming: ReleaseNaming, track: Track, advice: MissingReleaseAdvice
+): string =
+  ## One refusal with three faces. A shallow clone may only be missing the tag.
+  ## On a track there is no release to measure the prerelease from; off one the
+  ## manifest's version is itself the only record of an untagged history, so
+  ## bumping it would charge for those changes twice.
   let rest =
-    if track.hasTrack:
+    if advice.shallowClone:
+      "but this is a shallow clone, so the tag may only be missing from it. Fetch the full history (`" &
+        advice.command & "`, or `fetch-depth: 0` in actions/checkout), then bump again."
+    elif track.hasTrack:
       "so a prerelease on track '" & track.name &
-        "' has nothing to be based on. Tag the release it builds on (`git tag " & tagName &
+        "' has nothing to be based on. Tag the release it builds on (`" & advice.command &
         "`), then bump again."
     else:
-      "so there is nothing to bump from: the version in the manifest already accounts for that history, and releasing from it would count the same changes twice. Tag the version it is already on (`git tag " &
-        tagName & "`), then bump again."
-  named & " no release tag in this branch's history, " & rest
+      "so there is nothing to bump from: the version in the manifest already accounts for that history, and releasing from it would count the same changes twice. Tag the version it is already on (`" &
+        advice.command & "`), then bump again."
+  naming.lacksReleaseTag() & ", " & rest
 
 func alreadyStable(naming: ReleaseNaming, current: SemVer): string =
   ## `--stable` promotes a package to its first stable release, and one that has
@@ -311,8 +342,9 @@ proc planVersion(
   # repository of nothing but `chore:` commits would report nothing to bump and
   # then refuse the moment a `feat:` landed.
   if sinceRelease.boundaryVersion.isNone():
-    release.advisedTag = advisedTagFor(naming, taggableVersion(package.manifests))
-    release.refusal = noReleaseToBuildOn(naming, track, release.advisedTag)
+    let advice = ?missingReleaseAdvice(repoRoot, naming, package.manifests)
+    release.advisedCommand = advice.command
+    release.refusal = noReleaseToBuildOn(naming, track, advice)
     return ok()
   release.level = highestBumpLevel(sinceRelease.entries.claimedBy(package))
 
@@ -437,8 +469,9 @@ proc planFixedRelease*(
     else:
       notes
   if sinceRelease.boundaryVersion.isNone():
-    release.advisedTag = advisedTagFor(naming, taggableVersion(release.manifests))
-    release.refusal = noReleaseToBuildOn(naming, track, release.advisedTag)
+    let advice = ?missingReleaseAdvice(repoRoot, naming, release.manifests)
+    release.advisedCommand = advice.command
+    release.refusal = noReleaseToBuildOn(naming, track, advice)
     return ok(release)
   release.level = highestBumpLevel(sinceRelease.entries)
 

@@ -223,6 +223,7 @@ proc changeFor*(
   ok(
     some(
       ChangeEntry(
+        hash: record.hash,
         commitType: parsed.value.commitType,
         scope: parsed.value.scope,
         bumpLevel: maybeLevel.get,

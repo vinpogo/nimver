@@ -53,6 +53,10 @@ suite "commits that stand for a change":
     check change.get.bumpLevel == blMinor
     check change.get.breaking == false
 
+  test "the change keeps the commit's hash":
+    check lonePackage.changeFor(commit("fix: mend a thing")).get.hash ==
+      "0123456789abcdef"
+
   test "the change records the package it affects":
     check lonePackage.changeFor(commit("fix: mend a thing")).get.affectedPackages ==
       @["cli"]
