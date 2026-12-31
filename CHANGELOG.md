@@ -1,5 +1,22 @@
 # Changelog
 
+## [5.8.0] - 2026-12-31
+
+### bump
+- `nimver bump --json` prints the releases it cut as JSON on stdout, and everything else on stderr, so scripts and CI can read the version, tag and changelog entry without scraping.
+- `nimver bump --dry-run` warns when a tag it would create already exists, which the real run refuses.
+
+### action
+- `vinpogo/nimver/setup` installs nimver on a GitHub Actions runner, and `vinpogo/nimver/bump` cuts the release, pushes it and creates the GitHub release.
+
+### Commits
+- chore: remove the .agents/prepare checkout script
+- feat(bump): add --json for scripts
+- feat(action): add setup and bump GitHub Actions
+- ci(release): move the major tag the actions are pinned by
+- ci: provide unzip on Windows runners for setup-nim-action
+- fix(bump): warn on a dry run when the tag is already taken
+
 ## [5.7.2] - 2026-12-15
 
 ### nix
