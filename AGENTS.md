@@ -18,7 +18,7 @@ What *is* breaking:
 
 Mark those with `!` and a `BREAKING CHANGE:` footer explaining the migration.
 A breaking marker forces `major` regardless of the type's configured bump - and
-below 1.0.0 that `major` is cut as a minor (see README, "Below 1.0.0"). nimver
+below 1.0.0 that `major` is cut as a minor (see `docs/guide/below-one.md`). nimver
 itself is past 1.0.0, so its own releases are unaffected by that holding.
 
 ## Every command is a pipeline

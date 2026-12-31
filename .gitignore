@@ -12,3 +12,4 @@ nimbledeps
 result
 result-*
 .direnv/
+docs/.vitepress/cache/
