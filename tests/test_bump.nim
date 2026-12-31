@@ -179,6 +179,17 @@ suite "a release commit holds the release and nothing else":
     check "staged changes would go into the release commit: wip.txt" in output
     check "Would tag v1.1.0" in output
 
+  test "a dry run warns about a tag that is already taken":
+    let dir = freshRepo("bump-dry-run-taken-tag")
+    let elsewhere = run("git commit-tree HEAD^{tree} -m elsewhere", dir).output.strip()
+    check run("git tag v1.1.0 " & elsewhere, dir).code == 0
+    check commitFile(dir, "a.txt", "hi", "feat: a").code == 0
+
+    let (output, code) = run("nimver bump --dry-run", dir)
+    check code == 0
+    check "tag v1.1.0 already exists" in output
+    check "Would tag v1.1.0" in output
+
 suite "a history no tag bounds":
   ## Walking to the root commit and bumping from the manifest counted changes
   ## the manifest version already accounted for, doubling the release. There is

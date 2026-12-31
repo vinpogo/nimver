@@ -307,6 +307,8 @@ proc cmdBump*(
   if dryRun:
     if obstacles.len > 0:
       effects.add(warn("nimver: " & notReadyToCommit(obstacles)))
+    checkTagsAreFree(repoRoot, releases).isOkOr:
+      effects.add(warn("nimver: " & error))
     effects.add(
       if json:
         @[say(releasesJson(releases, dryRun))]
