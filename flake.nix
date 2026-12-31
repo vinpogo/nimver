@@ -116,6 +116,9 @@
               pkgs.nimble
               pkgs.nph
               pkgs.git
+              pkgs.just
+              pkgs.nodejs
+              pkgs.pnpm
             ];
           };
         }
